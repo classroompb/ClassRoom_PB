@@ -10,16 +10,46 @@ public class Turma implements Serializable {
 
     private String codigo;
     private Disciplina disciplina;
-    private Professor professor;
     private PeriodoLetivo periodoLetivo;
     private int limiteVagas;
     private int vagasDisponiveis;
-    private String horario; // Formato: "HH:mm-HH:mm" (ex: "08:00-10:00")
-    private String sala;
     private List<String> alunoMatriculados; // Lista de matrículas de alunos
     private List<String> alunosEmEspera; // RF21: Lista de espera para quando não há vagas
     private boolean fechada;
 
+    public Turma(
+            String codigo,
+            Disciplina disciplina,
+            PeriodoLetivo periodoLetivo,
+            int limiteVagas) {
+        this.codigo = codigo;
+        this.disciplina = disciplina;
+        this.periodoLetivo = periodoLetivo;
+        this.limiteVagas = limiteVagas;
+        this.vagasDisponiveis = limiteVagas;
+        this.alunoMatriculados = new ArrayList<>();
+        this.alunosEmEspera = new ArrayList<>();
+        this.fechada = false;
+    }
+
+    /**
+     * @deprecated Atributos professor, horario e sala foram movidos para {@link Diario} (RF11).
+     */
+    @Deprecated
+    public Turma(
+            String codigo,
+            Disciplina disciplina,
+            PeriodoLetivo periodoLetivo,
+            int limiteVagas,
+            String horario,
+            String sala) {
+        this(codigo, disciplina, periodoLetivo, limiteVagas);
+    }
+
+    /**
+     * @deprecated O vínculo com Professor foi movido para a entidade {@link Diario} (RF44/RF45).
+     */
+    @Deprecated
     public Turma(
             String codigo,
             Disciplina disciplina,
@@ -28,17 +58,7 @@ public class Turma implements Serializable {
             int limiteVagas,
             String horario,
             String sala) {
-        this.codigo = codigo;
-        this.disciplina = disciplina;
-        this.professor = professor;
-        this.periodoLetivo = periodoLetivo;
-        this.limiteVagas = limiteVagas;
-        this.vagasDisponiveis = limiteVagas;
-        this.horario = horario;
-        this.sala = sala;
-        this.alunoMatriculados = new ArrayList<>();
-        this.alunosEmEspera = new ArrayList<>();
-        this.fechada = false;
+        this(codigo, disciplina, periodoLetivo, limiteVagas);
     }
 
     public boolean isFechada() {
@@ -61,10 +81,6 @@ public class Turma implements Serializable {
         return disciplina;
     }
 
-    public Professor getProfessor() {
-        return professor;
-    }
-
     public PeriodoLetivo getPeriodoLetivo() {
         return periodoLetivo;
     }
@@ -75,14 +91,6 @@ public class Turma implements Serializable {
 
     public int getVagasDisponiveis() {
         return vagasDisponiveis;
-    }
-
-    public String getHorario() {
-        return horario;
-    }
-
-    public String getSala() {
-        return sala;
     }
 
     public List<String> getAlunoMatriculados() {
@@ -100,10 +108,6 @@ public class Turma implements Serializable {
     public int getTotalEmEspera() {
         return alunosEmEspera.size();
     } // RF21
-
-    public void setProfessor(Professor professor) {
-        this.professor = professor;
-    }
 
     public void setLimiteVagas(int limiteVagas) {
         this.limiteVagas = limiteVagas;
@@ -129,14 +133,6 @@ public class Turma implements Serializable {
         }
         this.limiteVagas = novoLimite;
         this.vagasDisponiveis = novoLimite - matriculados;
-    }
-
-    public void setHorario(String horario) {
-        this.horario = horario;
-    }
-
-    public void setSala(String sala) {
-        this.sala = sala;
     }
 
     // Métodos de negócio
@@ -210,15 +206,7 @@ public class Turma implements Serializable {
                 + codigo
                 + '\''
                 + ", disciplina="
-                + disciplina.getNome()
-                + ", professor="
-                + professor.getNome()
-                + ", horario='"
-                + horario
-                + '\''
-                + ", sala='"
-                + sala
-                + '\''
+                + (disciplina != null ? disciplina.getNome() : "null")
                 + ", vagas="
                 + vagasDisponiveis
                 + "/"

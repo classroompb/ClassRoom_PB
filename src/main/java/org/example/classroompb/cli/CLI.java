@@ -10,6 +10,7 @@ import org.example.classroompb.dto.OcupacaoVagasDTO;
 import org.example.classroompb.dto.RelatorioUsuariosDTO;
 import org.example.classroompb.dto.ReprovacaoDisciplinaDTO;
 import org.example.classroompb.exception.AcessoNegadoException;
+import org.example.classroompb.exception.ChoqueDeHorarioException;
 import org.example.classroompb.model.Aluno;
 import org.example.classroompb.model.Avaliacao;
 import org.example.classroompb.model.Curso;
@@ -17,6 +18,7 @@ import org.example.classroompb.model.HistoricoAlunoCurso;
 import org.example.classroompb.model.ItemHistoricoAcademico;
 import org.example.classroompb.model.ItemListaEspera;
 import org.example.classroompb.model.ItemRelatorioTurma;
+import org.example.classroompb.model.Diario;
 import org.example.classroompb.model.PeriodoLetivo;
 import org.example.classroompb.model.RegistroFrequencia;
 import org.example.classroompb.model.SituacaoFinal;
@@ -25,6 +27,7 @@ import org.example.classroompb.model.Turma;
 import org.example.classroompb.model.Usuario;
 import org.example.classroompb.repository.AvaliacaoRepository;
 import org.example.classroompb.repository.CursoRepository;
+import org.example.classroompb.repository.DiarioRepository;
 import org.example.classroompb.repository.DisciplinaRepository;
 import org.example.classroompb.repository.FrequenciaRepository;
 import org.example.classroompb.repository.PeriodoLetivoRepository;
@@ -32,6 +35,7 @@ import org.example.classroompb.repository.TurmaRepository;
 import org.example.classroompb.repository.UsuarioRepository;
 import org.example.classroompb.service.AvaliacaoService;
 import org.example.classroompb.service.CursoService;
+import org.example.classroompb.service.DiarioService;
 import org.example.classroompb.service.DisciplinaService;
 import org.example.classroompb.service.FrequenciaService;
 import org.example.classroompb.service.PeriodoLetivoService;
@@ -45,6 +49,7 @@ public class CLI {
     private final DisciplinaService disciplinaService;
     private final PeriodoLetivoService periodoLetivoService;
     private final TurmaService turmaService;
+    private final DiarioService diarioService;
     private final FrequenciaService frequenciaService;
     private final AvaliacaoService avaliacaoService;
     private final Scanner scanner;
@@ -57,6 +62,9 @@ public class CLI {
         this.periodoLetivoService = new PeriodoLetivoService(new PeriodoLetivoRepository());
         this.turmaService =
                 new TurmaService(new TurmaRepository(), usuarioService, disciplinaService);
+        this.diarioService =
+                new DiarioService(new DiarioRepository(), turmaService, usuarioService);
+        this.turmaService.setDiarioService(diarioService);
         this.frequenciaService =
                 new FrequenciaService(new FrequenciaRepository(), usuarioService, turmaService);
         // O AvaliacaoService recebe o FrequenciaService para derivar a frequência dos
@@ -377,6 +385,12 @@ public class CLI {
             return;
         }
 
+        // RF44 - Coordenador cadastra diários para uma turma
+        if (usuarioLogado.getTipo() == TipoUsuario.COORDENADOR && opcao.equals("15")) {
+            cadastrarDiario();
+            return;
+        }
+
         // RF43 - Administrador gera relatório geral de usuários cadastrados
         if (usuarioLogado.getTipo() == TipoUsuario.ADMINISTRADOR && opcao.equals("5")) {
             gerarRelatorioGeralUsuarios();
@@ -669,6 +683,82 @@ public class CLI {
         }
     }
 
+    /**
+     * RF44: Coordenador cadastra diários para uma turma.
+     * RF45: Múltiplos diários por turma.
+     */
+    private void cadastrarDiario() {
+        System.out.println("(digite 0 em qualquer campo para cancelar)");
+
+        System.out.print("Código da turma: ");
+        String codigoTurma = scanner.nextLine().trim();
+        if (codigoTurma.equals("0")) {
+            System.out.println("Operação cancelada.");
+            return;
+        }
+
+        System.out.print("Descrição do diário: ");
+        String descricao = scanner.nextLine().trim();
+        if (descricao.equals("0")) {
+            System.out.println("Operação cancelada.");
+            return;
+        }
+
+        System.out.print("Matrícula do professor: ");
+        String matriculaProfessor = scanner.nextLine().trim();
+        if (matriculaProfessor.equals("0")) {
+            System.out.println("Operação cancelada.");
+            return;
+        }
+
+        System.out.print("Horário: ");
+        String horario = scanner.nextLine().trim();
+        if (horario.equals("0")) {
+            System.out.println("Operação cancelada.");
+            return;
+        }
+
+        System.out.print("Sala: ");
+        String sala = scanner.nextLine().trim();
+        if (sala.equals("0")) {
+            System.out.println("Operação cancelada.");
+            return;
+        }
+
+        System.out.print("Carga horária: ");
+        String cargaHorariaStr = scanner.nextLine().trim();
+        if (cargaHorariaStr.equals("0")) {
+            System.out.println("Operação cancelada.");
+            return;
+        }
+
+        try {
+            int cargaHoraria = Integer.parseInt(cargaHorariaStr);
+            String horarioNormalizado = horarioValido(horario) ? normalizarHorario(horario) : horario;
+
+            Diario diario =
+                    diarioService.cadastrarDiario(
+                            codigoTurma,
+                            descricao,
+                            matriculaProfessor,
+                            horarioNormalizado,
+                            sala,
+                            cargaHoraria);
+
+            int totalDiarios = diarioService.listarDiariosPorTurma(codigoTurma).size();
+            System.out.println(
+                    "Diário criado com sucesso (" + diario.getCodigo() + "). Esta turma possui agora "
+                            + totalDiarios
+                            + " diário(s).");
+        } catch (NumberFormatException e) {
+            System.out.println("Erro: Carga horária deve ser um número inteiro válido.");
+        } catch (ChoqueDeHorarioException e) {
+            System.out.println("[ALERTA DE CONFLITO DE HORÁRIO] " + e.getMessage());
+        } catch (IllegalArgumentException e) {
+            System.out.println("Erro: " + e.getMessage());
+        }
+    }
+
     private void cadastrarPeriodoLetivo() {
         System.out.println("(digite 0 para cancelar)");
 
@@ -938,9 +1028,9 @@ public class CLI {
             }
 
             System.out.println("\n📚 " + turma.getDisciplina().getNome());
-            System.out.println("   Professor: " + turma.getProfessor().getNome());
-            System.out.println("   Horário: " + turma.getHorario());
-            System.out.println("   Sala: " + turma.getSala());
+            System.out.println("   Professor: " + obterNomeProfessorTurma(turma));
+            System.out.println("   Horário: " + obterHorarioTurma(turma));
+            System.out.println("   Sala: " + obterSalaTurma(turma));
             System.out.println(
                     "   Vagas disponíveis: "
                             + turma.getVagasDisponiveis()
@@ -987,9 +1077,9 @@ public class CLI {
 
             System.out.println("\n📊 " + turma.getDisciplina().getNome());
             System.out.println("   Código: " + codigoTurma);
-            System.out.println("   Professor: " + turma.getProfessor().getNome());
-            System.out.println("   Horário: " + turma.getHorario());
-            System.out.println("   Sala: " + turma.getSala());
+            System.out.println("   Professor: " + obterNomeProfessorTurma(turma));
+            System.out.println("   Horário: " + obterHorarioTurma(turma));
+            System.out.println("   Sala: " + obterSalaTurma(turma));
             System.out.println("   ─────────────────────────");
             System.out.println(
                     "   Vagas: "
@@ -1150,7 +1240,7 @@ public class CLI {
             System.out.println("Erro: Turma não encontrada.");
             return;
         }
-        if (!turma.getProfessor().getMatricula().equalsIgnoreCase(usuarioLogado.getMatricula())) {
+        if (!ehProfessorDaTurma(turma, usuarioLogado)) {
             System.out.println("Erro: você não é o professor responsável por esta turma.");
             return;
         }
@@ -1210,7 +1300,7 @@ public class CLI {
             System.out.println("Erro: Turma não encontrada.");
             return;
         }
-        if (!turma.getProfessor().getMatricula().equalsIgnoreCase(usuarioLogado.getMatricula())) {
+        if (!ehProfessorDaTurma(turma, usuarioLogado)) {
             System.out.println("Erro: você não é o professor responsável por esta turma.");
             return;
         }
@@ -1289,7 +1379,7 @@ public class CLI {
             System.out.println("Erro: Turma não encontrada.");
             return;
         }
-        if (!turma.getProfessor().getMatricula().equalsIgnoreCase(usuarioLogado.getMatricula())) {
+        if (!ehProfessorDaTurma(turma, usuarioLogado)) {
             System.out.println("Erro: você não é o professor responsável por esta turma.");
             return;
         }
@@ -1327,7 +1417,7 @@ public class CLI {
             System.out.println("Erro: Turma não encontrada.");
             return;
         }
-        if (!turma.getProfessor().getMatricula().equalsIgnoreCase(usuarioLogado.getMatricula())) {
+        if (!ehProfessorDaTurma(turma, usuarioLogado)) {
             System.out.println("Erro: você não é o professor responsável por esta turma.");
             return;
         }
@@ -1652,6 +1742,53 @@ public class CLI {
         } catch (AcessoNegadoException e) {
             System.out.println("Erro de permissão: " + e.getMessage());
         }
+    }
+
+    private boolean ehProfessorDaTurma(Turma turma, Usuario professor) {
+        if (turma == null || professor == null) {
+            return false;
+        }
+        List<Diario> diarios = diarioService.listarDiariosPorTurma(turma.getCodigo());
+        for (Diario d : diarios) {
+            if (d.getProfessorResponsavel() != null
+                    && d.getProfessorResponsavel().getMatricula().equalsIgnoreCase(professor.getMatricula())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String obterNomeProfessorTurma(Turma turma) {
+        if (turma == null) {
+            return "N/A";
+        }
+        List<Diario> diarios = diarioService.listarDiariosPorTurma(turma.getCodigo());
+        if (!diarios.isEmpty() && diarios.get(0).getProfessorResponsavel() != null) {
+            return diarios.get(0).getProfessorResponsavel().getNome();
+        }
+        return "Sem professor vinculado";
+    }
+
+    private String obterHorarioTurma(Turma turma) {
+        if (turma == null) {
+            return "N/A";
+        }
+        List<Diario> diarios = diarioService.listarDiariosPorTurma(turma.getCodigo());
+        if (!diarios.isEmpty()) {
+            return diarios.get(0).getHorario();
+        }
+        return "N/A";
+    }
+
+    private String obterSalaTurma(Turma turma) {
+        if (turma == null) {
+            return "N/A";
+        }
+        List<Diario> diarios = diarioService.listarDiariosPorTurma(turma.getCodigo());
+        if (!diarios.isEmpty()) {
+            return diarios.get(0).getSala();
+        }
+        return "N/A";
     }
 
     public static void main(String[] args) {

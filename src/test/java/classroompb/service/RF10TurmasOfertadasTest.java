@@ -117,10 +117,7 @@ class RF10TurmasOfertadasTest {
 
         assertNotNull(turma);
         assertEquals("CC101", turma.getDisciplina().getCodigo());
-        assertEquals("P001", turma.getProfessor().getMatricula());
         assertEquals(30, turma.getLimiteVagas());
-        assertEquals("08:00-10:00", turma.getHorario());
-        assertEquals("Sala A1", turma.getSala());
     }
 
     @Test

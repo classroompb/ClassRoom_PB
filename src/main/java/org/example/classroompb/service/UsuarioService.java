@@ -118,6 +118,7 @@ public class UsuarioService {
                     12. Relatório de alunos por turma
                     13. Relatório de ocupação de vagas
                     14. Relatório de reprovação por disciplina
+                    15. Cadastrar Diário
                     0. Sair
                     """;
             case ADMINISTRADOR ->

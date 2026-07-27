@@ -17,6 +17,7 @@ public class Avaliacao implements Serializable {
     private static final long serialVersionUID = 1L;
 
     private String matriculaAluno;
+    // TODO: Refatorar este atributo de codigoTurma para codigoDiario para apontar para a execução da oferta (Diario).
     private String codigoTurma;
     private List<Double> notas;
     private double frequencia; // percentual de presença, 0..100

@@ -34,7 +34,8 @@ public class FrequenciaService {
     }
 
     /**
-     * RF27: Registra presença ou falta de um aluno em uma turma numa data.
+     * RF27: Registra presença ou falta de um aluno numa data.
+     * // TODO: Refatorar este serviço e seus métodos para receber codigoDiario ao invés de codigoTurma, já que a frequência pertence ao Diário.
      *
      * @param presente {@code true} para presença, {@code false} para falta.
      * @return o registro gravado.

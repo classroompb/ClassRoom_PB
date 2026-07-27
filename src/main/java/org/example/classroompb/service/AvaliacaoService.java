@@ -60,7 +60,8 @@ public class AvaliacaoService {
         this.avaliacoes = repository.carregarTodos();
     }
 
-    // RF31 - Professor lança uma nota para um aluno de uma turma
+    // TODO: Refatorar... Este serviço futuramente operará sobre o codigoDiario (execução da oferta) ao invés do codigoTurma.
+    // RF31 - Professor lança uma nota para um aluno de uma turma (ou diário)
     public void lancarNota(String codigoTurma, String matriculaAluno, double nota) {
         Avaliacao avaliacao = obterOuCriarAvaliacao(codigoTurma, matriculaAluno);
         avaliacao.adicionarNota(nota);
