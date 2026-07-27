@@ -9,6 +9,7 @@ import org.example.classroompb.dto.AlunoMatriculadoDTO;
 import org.example.classroompb.dto.OcupacaoVagasDTO;
 import org.example.classroompb.exception.AcessoNegadoException;
 import org.example.classroompb.model.*;
+import org.example.classroompb.repository.DiarioRepository;
 import org.example.classroompb.repository.TurmaRepository;
 
 public class TurmaService {
@@ -17,6 +18,7 @@ public class TurmaService {
     private List<Turma> turmas;
     private final UsuarioService usuarioService;
     private final DisciplinaService disciplinaService;
+    private DiarioService diarioService;
 
     public TurmaService(
             TurmaRepository repository,
@@ -28,9 +30,100 @@ public class TurmaService {
         this.turmas = repository.carregarTodos();
     }
 
+    public TurmaService(
+            TurmaRepository repository,
+            UsuarioService usuarioService,
+            DisciplinaService disciplinaService,
+            DiarioService diarioService) {
+        this(repository, usuarioService, disciplinaService);
+        this.diarioService = diarioService;
+    }
+
+    public void setDiarioService(DiarioService diarioService) {
+        this.diarioService = diarioService;
+    }
+
+    private DiarioService getDiarioService() {
+        if (diarioService == null) {
+            diarioService = new DiarioService(new DiarioRepository() {
+                private final List<Diario> inMemory = new ArrayList<>();
+                @Override
+                public List<Diario> carregarTodos() {
+                    return new ArrayList<>(inMemory);
+                }
+                @Override
+                public void salvarTodos(List<Diario> diarios) {
+                    inMemory.clear();
+                    inMemory.addAll(diarios);
+                }
+            }, this, usuarioService);
+        }
+        return diarioService;
+    }
+
+    private String getHorarioDaTurma(Turma turma) {
+        if (turma == null) {
+            return null;
+        }
+        DiarioService ds = getDiarioService();
+        List<Diario> diarios = ds.listarDiariosPorTurma(turma.getCodigo());
+        if (!diarios.isEmpty()) {
+            return diarios.get(0).getHorario();
+        }
+        return null;
+    }
+
     /**
-     * RF10: O coordenador deve poder ofertar turmas para uma disciplina em um período letivo RF11:
-     * Cada turma deve possuir professor responsável, limite de vagas, horário e sala
+     * RF10 (Refatorado - RF11): O coordenador deve poder ofertar turmas para uma disciplina em um período letivo.
+     * A Turma agora representa a oferta da disciplina e mantém apenas o limite de vagas (além da disciplina e período).
+     */
+    public Turma ofertarTurma(
+            String codigoDisciplina,
+            PeriodoLetivo periodoLetivo,
+            int limiteVagas) {
+
+        validarCamposOferta(codigoDisciplina, periodoLetivo, limiteVagas);
+
+        Disciplina disciplina = disciplinaService.buscarPorCodigo(codigoDisciplina);
+        if (disciplina == null) {
+            throw new IllegalArgumentException("Disciplina não encontrada: " + codigoDisciplina);
+        }
+
+        String codigoTurma = gerarCodigoTurma(codigoDisciplina, periodoLetivo);
+
+        Turma turma =
+                new Turma(
+                        codigoTurma,
+                        disciplina,
+                        periodoLetivo,
+                        limiteVagas);
+        turmas.add(turma);
+        repository.salvarTodos(turmas);
+
+        return turma;
+    }
+
+    /**
+     * Método sobrecarregado para manter compatibilidade com chamadas intermediárias.
+     */
+    public Turma ofertarTurma(
+            String codigoDisciplina,
+            PeriodoLetivo periodoLetivo,
+            int limiteVagas,
+            String horario,
+            String sala) {
+        if (horario == null || horario.isBlank()) {
+            throw new IllegalArgumentException("Horário não pode ser vazio.");
+        }
+        if (sala == null || sala.isBlank()) {
+            throw new IllegalArgumentException("Sala não pode ser vazia.");
+        }
+        return ofertarTurma(codigoDisciplina, periodoLetivo, limiteVagas);
+    }
+
+    /**
+     * Método sobrecarregado para manter a retrocompatibilidade com o RF10/RF11/RF12/RF13 legado.
+     * // TODO: Refatorar chamadas antigas para utilizar ofertarTurma sem professor e cadastrar o professor via DiarioService (RF44/RF45).
      */
     public Turma ofertarTurma(
             String codigoDisciplina,
@@ -40,39 +133,37 @@ public class TurmaService {
             String horario,
             String sala) {
 
-        validarCampos(
-                codigoDisciplina, matriculaProfessor, periodoLetivo, limiteVagas, horario, sala);
-
-        // Busca disciplina
-        Disciplina disciplina = disciplinaService.buscarPorCodigo(codigoDisciplina);
-        if (disciplina == null) {
-            throw new IllegalArgumentException("Disciplina não encontrada: " + codigoDisciplina);
+        if (matriculaProfessor == null || matriculaProfessor.isBlank()) {
+            throw new IllegalArgumentException("Matrícula do professor não pode ser vazia.");
         }
 
-        // Busca professor
+        if (horario == null || horario.isBlank()) {
+            throw new IllegalArgumentException("Horário não pode ser vazio.");
+        }
+
+        if (sala == null || sala.isBlank()) {
+            throw new IllegalArgumentException("Sala não pode ser vazia.");
+        }
+
         Usuario usuarioTemp = usuarioService.buscarPorMatricula(matriculaProfessor);
         if (!(usuarioTemp instanceof Professor)) {
             throw new IllegalArgumentException("Professor não encontrado: " + matriculaProfessor);
         }
-        Professor professor = (Professor) usuarioTemp;
 
-        // RN06: Professor não pode ministrar duas turmas no mesmo horário
-        validarHorarioProfessor(professor, horario);
+        Turma turma = ofertarTurma(codigoDisciplina, periodoLetivo, limiteVagas);
 
-        // Gera código único para a turma
-        String codigoTurma = gerarCodigoTurma(codigoDisciplina, periodoLetivo);
+        DiarioService ds = getDiarioService();
+        int carga = (turma.getDisciplina() != null && turma.getDisciplina().getCargaHoraria() > 0)
+                ? turma.getDisciplina().getCargaHoraria()
+                : 60;
 
-        Turma turma =
-                new Turma(
-                        codigoTurma,
-                        disciplina,
-                        professor,
-                        periodoLetivo,
-                        limiteVagas,
-                        horario,
-                        sala);
-        turmas.add(turma);
-        repository.salvarTodos(turmas);
+        ds.cadastrarDiario(
+                turma.getCodigo(),
+                "Diário de " + turma.getDisciplina().getNome(),
+                matriculaProfessor,
+                horario,
+                sala,
+                carga);
 
         return turma;
     }
@@ -98,8 +189,11 @@ public class TurmaService {
             throw new IllegalArgumentException("Aluno já está matriculado nesta turma. (RN01)");
         }
 
-        // RN02: Verifica conflitos de horários
-        validarConflitosHorario(matriculaAluno, turma.getHorario());
+        // RN02: Verifica conflitos de horários com os diários do aluno
+        String horarioTurma = getHorarioDaTurma(turma);
+        if (horarioTurma != null) {
+            validarConflitosHorario(matriculaAluno, horarioTurma);
+        }
 
         // RN04 + RN05: Valida pré-requisitos
         validarPreRequisitos(matriculaAluno, turma.getDisciplina());
@@ -134,17 +228,11 @@ public class TurmaService {
 
         // RF24: Ao liberar uma vaga, o sistema chama automaticamente o próximo
         // aluno da lista de espera (respeitando a ordem de solicitação - RF25).
-        // Pré-requisitos e horários já foram validados na entrada da fila (RF21).
         promoverDaListaDeEspera(turma);
 
         repository.salvarTodos(turmas);
     }
 
-    /**
-     * RF24 + RF25: Promove os próximos alunos da lista de espera enquanto houver vagas, sempre na
-     * ordem de solicitação (FIFO). Não persiste — quem chama é responsável por salvar. Retorna as
-     * matrículas promovidas, em ordem.
-     */
     private List<String> promoverDaListaDeEspera(Turma turma) {
         List<String> promovidos = new ArrayList<>();
         while (turma.temVagasDisponiveis() && turma.getTotalEmEspera() > 0) {
@@ -157,14 +245,6 @@ public class TurmaService {
         return promovidos;
     }
 
-    /**
-     * RF24: Quando uma vaga for liberada, o sistema deve chamar automaticamente o próximo aluno da
-     * lista de espera. Este método torna a chamada explícita e pode ser acionado por qualquer
-     * evento que libere vagas (cancelamento de matrícula, aumento do limite de vagas etc.).
-     *
-     * @return lista de matrículas promovidas (na ordem de solicitação - RF25), ou lista vazia se
-     *     não houver vagas/ninguém na fila.
-     */
     public List<String> chamarProximosDaListaDeEspera(String codigoTurma) {
         Turma turma = buscarPorCodigo(codigoTurma);
         if (turma == null) {
@@ -177,10 +257,6 @@ public class TurmaService {
         return promovidos;
     }
 
-    /**
-     * RF25: A lista de espera deve respeitar a ordem de solicitação. Retorna as matrículas da fila
-     * na ordem em que foram solicitadas (FIFO).
-     */
     public List<String> listarListaDeEspera(String codigoTurma) {
         Turma turma = buscarPorCodigo(codigoTurma);
         if (turma == null) {
@@ -189,10 +265,6 @@ public class TurmaService {
         return turma.getAlunosEmEspera();
     }
 
-    /**
-     * RF26: O coordenador deve poder visualizar a lista de espera de cada turma. Retorna a fila
-     * ordenada (RF25) com posição, matrícula e nome de cada aluno.
-     */
     public List<ItemListaEspera> visualizarListaDeEspera(String codigoTurma) {
         Turma turma = buscarPorCodigo(codigoTurma);
         if (turma == null) {
@@ -210,63 +282,35 @@ public class TurmaService {
         return itens;
     }
 
-    /**
-     * RF26: Lista todas as turmas que possuem alunos em lista de espera, para que o coordenador
-     * tenha uma visão geral de onde há fila.
-     */
     public List<Turma> listarTurmasComListaDeEspera() {
         return turmas.stream().filter(t -> t.getTotalEmEspera() > 0).collect(Collectors.toList());
     }
 
-    /** RN02: Valida se há conflitos de horário com outras turmas do aluno */
     private void validarConflitosHorario(String matriculaAluno, String horarioNova) {
+        if (horarioNova == null || horarioNova.isBlank()) return;
         List<Turma> turmasDoAluno =
                 turmas.stream()
                         .filter(t -> t.alunoJaMatriculado(matriculaAluno))
                         .collect(Collectors.toList());
 
         for (Turma turmaExistente : turmasDoAluno) {
-            if (horarioConflita(turmaExistente.getHorario(), horarioNova)) {
+            String horarioExistente = getHorarioDaTurma(turmaExistente);
+            if (horarioExistente != null && horarioConflita(horarioExistente, horarioNova)) {
                 throw new IllegalArgumentException(
                         "Aluno possui conflito de horário com turma "
                                 + turmaExistente.getCodigo()
                                 + " ("
-                                + turmaExistente.getHorario()
+                                + horarioExistente
                                 + "). (RN02)");
             }
         }
     }
 
-    /** RN06: Valida se professor já tem turma no mesmo horário */
-    private void validarHorarioProfessor(Professor professor, String horarioNova) {
-        List<Turma> turmasProfessor =
-                turmas.stream()
-                        .filter(
-                                t ->
-                                        t.getProfessor()
-                                                .getMatricula()
-                                                .equals(professor.getMatricula()))
-                        .collect(Collectors.toList());
-
-        for (Turma turmaExistente : turmasProfessor) {
-            if (horarioConflita(turmaExistente.getHorario(), horarioNova)) {
-                throw new IllegalArgumentException(
-                        "Professor não pode ministrar duas turmas no mesmo horário. "
-                                + "Conflito com turma "
-                                + turmaExistente.getCodigo()
-                                + " ("
-                                + turmaExistente.getHorario()
-                                + "). (RN06)");
-            }
-        }
-    }
-
-    /** RN04 + RN05: Valida pré-requisitos */
     private void validarPreRequisitos(String matriculaAluno, Disciplina disciplina) {
         List<String> preRequisitos = disciplina.getPreRequisitos();
 
         if (preRequisitos == null || preRequisitos.isEmpty()) {
-            return; // Sem pré-requisitos
+            return;
         }
 
         throw new IllegalArgumentException(
@@ -277,57 +321,36 @@ public class TurmaService {
                         + ". (RN05)");
     }
 
-    /** RN07: Valida notas entre 0 e 10 */
     public void validarNota(double nota) {
         if (nota < 0 || nota > 10) {
             throw new IllegalArgumentException("Nota deve estar entre 0 e 10. (RN07)");
         }
     }
 
-    /** RN08: Frequência mínima para aprovação: 75% */
     public boolean verificarAprovacaoFrequencia(int frequenciaMinutos, int aulas_Totais) {
         double percentual = (frequenciaMinutos * 100.0) / aulas_Totais;
         return percentual >= 75.0;
     }
 
-    /**
-     * RN09, RN10, RN11: Calcula situação do aluno baseado em nota e frequência RN12: Reprovação por
-     * falta prevalece
-     */
     public String calcularSituacaoAluno(double media, double frequenciaPercentual) {
-        // RN12: Reprovação por falta prevalece
         if (frequenciaPercentual < 75.0) {
             return "REPROVADO_POR_FALTA";
         }
-
-        // RN09: Média mínima para aprovação direta: 7,0
         if (media >= 7.0) {
             return "APROVADO";
         }
-
-        // RN10: Média entre 4,0 e 6,9 gera recuperação
         if (media >= 4.0 && media < 7.0) {
             return "RECUPERACAO";
         }
-
-        // RN11: Média abaixo de 4,0 reprova por nota
         return "REPROVADO_POR_NOTA";
     }
 
-    // =========== Métodos auxiliares ===========
-
-    private void validarCampos(
+    private void validarCamposOferta(
             String codigoDisciplina,
-            String matriculaProfessor,
             PeriodoLetivo periodoLetivo,
-            int limiteVagas,
-            String horario,
-            String sala) {
+            int limiteVagas) {
         if (codigoDisciplina == null || codigoDisciplina.isBlank()) {
             throw new IllegalArgumentException("Código da disciplina não pode ser vazio.");
-        }
-        if (matriculaProfessor == null || matriculaProfessor.isBlank()) {
-            throw new IllegalArgumentException("Matrícula do professor não pode ser vazia.");
         }
         if (periodoLetivo == null) {
             throw new IllegalArgumentException("Período letivo não pode ser nulo.");
@@ -335,16 +358,9 @@ public class TurmaService {
         if (limiteVagas <= 0) {
             throw new IllegalArgumentException("Limite de vagas deve ser maior que zero.");
         }
-        if (horario == null || horario.isBlank()) {
-            throw new IllegalArgumentException("Horário não pode ser vazio.");
-        }
-        if (sala == null || sala.isBlank()) {
-            throw new IllegalArgumentException("Sala não pode ser vazia.");
-        }
     }
 
     private String gerarCodigoTurma(String codigoDisciplina, PeriodoLetivo periodoLetivo) {
-        // Formato: DISC-PERIODO-NUMERO (ex: CC-2024.1-01)
         long contagem =
                 turmas.stream()
                         .filter(
@@ -363,20 +379,7 @@ public class TurmaService {
     }
 
     private boolean horarioConflita(String horario1, String horario2) {
-        try {
-            LocalTime inicio1 = LocalTime.parse(horario1.split("-")[0]);
-            LocalTime fim1 = LocalTime.parse(horario1.split("-")[1]);
-            LocalTime inicio2 = LocalTime.parse(horario2.split("-")[0]);
-            LocalTime fim2 = LocalTime.parse(horario2.split("-")[1]);
-
-            // Verifica sobreposição de horários (horários back-to-back não conflitam)
-            // Não há conflito se: turma1 termina antes ou no mesmo tempo que turma2 começa
-            // OU turma2 termina antes ou no mesmo tempo que turma1 começa
-            return !(fim1.compareTo(inicio2) <= 0 || fim2.compareTo(inicio1) <= 0);
-        } catch (Exception e) {
-            throw new IllegalArgumentException(
-                    "Formato de horário inválido: " + horario1 + " or " + horario2);
-        }
+        return getDiarioService().horarioConflita(horario1, horario2);
     }
 
     public Turma buscarPorCodigo(String codigo) {
@@ -402,9 +405,15 @@ public class TurmaService {
                 .collect(Collectors.toList());
     }
 
+    /**
+     * // TODO: Refatorar este método para utilizar DiarioService.listarDiariosPorProfessor(matriculaProfessor).
+     */
     public List<Turma> listarTurmasPorProfessor(String matriculaProfessor) {
-        return turmas.stream()
-                .filter(t -> t.getProfessor().getMatricula().equals(matriculaProfessor))
+        DiarioService ds = getDiarioService();
+        return ds.listarDiariosPorProfessor(matriculaProfessor).stream()
+                .map(Diario::getTurmaAssociada)
+                .filter(t -> t != null)
+                .distinct()
                 .collect(Collectors.toList());
     }
 
@@ -412,7 +421,6 @@ public class TurmaService {
         return new ArrayList<>(turmas);
     }
 
-    /** RF15: O aluno deve poder consultar disciplinas/turmas disponiveis. */
     public List<Turma> consultarTurmasDisponiveis() {
         return turmas.stream().filter(Turma::temVagasDisponiveis).collect(Collectors.toList());
     }
@@ -432,45 +440,36 @@ public class TurmaService {
                 .collect(Collectors.toList());
     }
 
-    /**
-     * RF16: O aluno deve poder solicitar matricula em uma turma. RF21: Se não houver vaga, o aluno
-     * entra em lista de espera.
-     */
     public void solicitarMatricula(String codigoTurma, String matriculaAluno) {
         Turma turma = buscarPorCodigo(codigoTurma);
         if (turma == null) {
             throw new IllegalArgumentException("Turma não encontrada: " + codigoTurma);
         }
 
-        // Valida aluno existe
         Usuario usuario = usuarioService.buscarPorMatricula(matriculaAluno);
         if (!(usuario instanceof Aluno)) {
             throw new IllegalArgumentException("Aluno não encontrado: " + matriculaAluno);
         }
 
-        // RN01: Verifica se aluno já está matriculado
         if (turma.alunoJaMatriculado(matriculaAluno)) {
             throw new IllegalArgumentException("Aluno já está matriculado nesta turma. (RN01)");
         }
 
-        // RN02: Verifica conflitos de horários
-        validarConflitosHorario(matriculaAluno, turma.getHorario());
-
-        // RN04 + RN05: Valida pré-requisitos
+        String horarioTurma = getHorarioDaTurma(turma);
+        if (horarioTurma != null) {
+            validarConflitosHorario(matriculaAluno, horarioTurma);
+        }
         validarPreRequisitos(matriculaAluno, turma.getDisciplina());
 
-        // RF21: Se houver vagas, matricula normalmente
         if (turma.temVagasDisponiveis()) {
             turma.matricularAluno(matriculaAluno);
         } else {
-            // RF21: Sem vagas, aluno entra em lista de espera
             turma.adicionarAlunoEmEspera(matriculaAluno);
         }
 
         repository.salvarTodos(turmas);
     }
 
-    /** RF17: O sistema deve verificar se ha vagas disponiveis. */
     public boolean verificarVagasDisponiveis(String codigoTurma) {
         Turma turma = buscarPorCodigo(codigoTurma);
         if (turma == null) {
@@ -487,10 +486,6 @@ public class TurmaService {
         return turma.getVagasDisponiveis();
     }
 
-    /**
-     * RF21: Consultar posição do aluno na lista de espera. Retorna a posição (1-indexed) ou -1 se
-     * não estiver na fila.
-     */
     public int obterPosicaoEmEspera(String codigoTurma, String matriculaAluno) {
         Turma turma = buscarPorCodigo(codigoTurma);
         if (turma == null) {
@@ -499,7 +494,6 @@ public class TurmaService {
         return turma.obterPosicaoEmEspera(matriculaAluno);
     }
 
-    /** RF21: Consultar quantidade de alunos na lista de espera. */
     public int consultarQuantidadeEmEspera(String codigoTurma) {
         Turma turma = buscarPorCodigo(codigoTurma);
         if (turma == null) {
@@ -508,7 +502,6 @@ public class TurmaService {
         return turma.getTotalEmEspera();
     }
 
-    /** RF21: Remover aluno da lista de espera (ex: se desistiu da disciplina). */
     public void removerDaEspera(String codigoTurma, String matriculaAluno) {
         Turma turma = buscarPorCodigo(codigoTurma);
         if (turma == null) {
@@ -518,7 +511,6 @@ public class TurmaService {
         repository.salvarTodos(turmas);
     }
 
-    /** RF23: Obter turma atualizada com todas as informações de lista de espera */
     public Turma obterTurma(String codigoTurma) {
         Turma turma = buscarPorCodigo(codigoTurma);
         if (turma == null) {
@@ -526,8 +518,6 @@ public class TurmaService {
         }
         return turma;
     }
-
-    // RF14: O coordenador deve poder alterar uma turma antes do início das aulas
 
     public Turma alterarTurma(
             String codigoTurma,
@@ -547,48 +537,52 @@ public class TurmaService {
         }
 
         if (novaMatriculaProfessor != null && !novaMatriculaProfessor.isBlank()) {
+            // TODO: Refatorar alteração de professor de turma para DiarioService.alterarProfessorDoDiario(...)
             Usuario u = usuarioService.buscarPorMatricula(novaMatriculaProfessor);
             if (!(u instanceof Professor)) {
                 throw new IllegalArgumentException(
                         "Professor não encontrado: " + novaMatriculaProfessor);
             }
-            Professor novoProfessor = (Professor) u;
-
-            // Valida horário do novo professor (ignora a própria turma)
-            for (Turma t : turmas) {
-                if (!t.getCodigo().equals(codigoTurma)
-                        && t.getProfessor().getMatricula().equals(novaMatriculaProfessor)) {
-                    if (horarioConflita(t.getHorario(), turma.getHorario())) {
+            DiarioService ds = getDiarioService();
+            List<Diario> diarios = ds.listarDiariosPorTurma(codigoTurma);
+            for (Diario d : diarios) {
+                String horTarget = getHorarioDaTurma(turma);
+                ds.listarDiariosPorProfessor(novaMatriculaProfessor).forEach(dp -> {
+                    if (!dp.getCodigoTurma().equals(codigoTurma)
+                            && dp.getSituacao() == SituacaoDiario.ATIVO
+                            && horTarget != null
+                            && horarioConflita(dp.getHorario(), horTarget)) {
                         throw new IllegalArgumentException(
-                                "Professor possui conflito de horário com turma "
-                                        + t.getCodigo()
-                                        + ". (RN06)");
+                                "Professor possui conflito de horário com turma " + dp.getCodigoTurma() + ". (RN06)");
                     }
-                }
+                });
+                d.setProfessorResponsavel((Professor) u);
             }
-            turma.setProfessor(novoProfessor);
         }
 
         if (novoLimiteVagas != null && novoLimiteVagas > 0) {
-            // Ajusta o limite mantendo coerência com as vagas disponíveis.
             turma.ajustarLimiteVagas(novoLimiteVagas);
-            // RF24: vagas liberadas pelo aumento chamam automaticamente a fila.
             promoverDaListaDeEspera(turma);
         }
 
         if (novoHorario != null && !novoHorario.isBlank()) {
-            turma.setHorario(novoHorario);
+            DiarioService ds = getDiarioService();
+            for (Diario d : ds.listarDiariosPorTurma(codigoTurma)) {
+                d.setHorario(novoHorario);
+            }
         }
 
         if (novaSala != null && !novaSala.isBlank()) {
-            turma.setSala(novaSala);
+            DiarioService ds = getDiarioService();
+            for (Diario d : ds.listarDiariosPorTurma(codigoTurma)) {
+                d.setSala(novaSala);
+            }
         }
 
         repository.salvarTodos(turmas);
         return turma;
     }
 
-    /** RF14: O coordenador deve poder cancelar uma turma antes do início das aulas */
     public void cancelarTurma(String codigoTurma) {
 
         Turma turma = buscarPorCodigo(codigoTurma);
@@ -609,10 +603,6 @@ public class TurmaService {
         repository.salvarTodos(turmas);
     }
 
-    /**
-     * RF40: O coordenador deve gerar relatório de alunos matriculados por turma. Retorna a lista de
-     * alunos matriculados contendo a matrícula e o nome.
-     */
     public List<AlunoMatriculadoDTO> obterAlunosMatriculadosPorTurma(
             String codigoTurma, Usuario usuarioLogado) {
         if (usuarioLogado == null || usuarioLogado.getTipo() != TipoUsuario.COORDENADOR) {
@@ -641,29 +631,31 @@ public class TurmaService {
         return alunosDTO;
     }
 
-    /**
-     * RF41: O coordenador deve gerar relatório de ocupação de vagas. Uma linha por turma com o
-     * limite de vagas, quantas estão preenchidas, quantas sobraram e quantos alunos estão na lista
-     * de espera. Ordenado por período letivo e, dentro do período, por nome da disciplina.
-     */
     public List<OcupacaoVagasDTO> relatorioOcupacaoVagas(Usuario usuarioLogado) {
         if (usuarioLogado == null || usuarioLogado.getTipo() != TipoUsuario.COORDENADOR) {
             throw new AcessoNegadoException(
                     "Acesso negado: apenas coordenadores podem gerar este relatório.");
         }
 
+        DiarioService ds = getDiarioService();
         return turmas.stream()
                 .map(
-                        t ->
-                                new OcupacaoVagasDTO(
-                                        t.getCodigo(),
-                                        t.getDisciplina().getNome(),
-                                        t.getProfessor().getNome(),
-                                        t.getPeriodoLetivo().getIdentificador(),
-                                        t.getLimiteVagas(),
-                                        t.getTotalMatriculados(),
-                                        t.getVagasDisponiveis(),
-                                        t.getTotalEmEspera()))
+                        t -> {
+                            String nomeProf = "N/A";
+                            List<Diario> diarios = ds.listarDiariosPorTurma(t.getCodigo());
+                            if (!diarios.isEmpty() && diarios.get(0).getProfessorResponsavel() != null) {
+                                nomeProf = diarios.get(0).getProfessorResponsavel().getNome();
+                            }
+                            return new OcupacaoVagasDTO(
+                                    t.getCodigo(),
+                                    t.getDisciplina().getNome(),
+                                    nomeProf,
+                                    t.getPeriodoLetivo().getIdentificador(),
+                                    t.getLimiteVagas(),
+                                    t.getTotalMatriculados(),
+                                    t.getVagasDisponiveis(),
+                                    t.getTotalEmEspera());
+                        })
                 .sorted(
                         Comparator.comparing(OcupacaoVagasDTO::periodoLetivo)
                                 .thenComparing(OcupacaoVagasDTO::nomeDisciplina))

@@ -14,6 +14,7 @@ public class RegistroFrequencia implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
+    // TODO: Refatorar este atributo de codigoTurma para codigoDiario para apontar para a execução da oferta (Diario).
     private String codigoTurma;
     private String matriculaAluno;
     private LocalDate data;

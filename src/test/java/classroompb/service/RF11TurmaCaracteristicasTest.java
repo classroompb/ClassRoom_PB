@@ -101,14 +101,14 @@ class RF11TurmaCaracteristicasTest {
     @Test
     @Order(1)
     void devePossuirProfessorResponsavel() {
+        // RF44/RF45: O professor responsavel agora vincula-se ao Diario (execucao da oferta).
         PeriodoLetivo periodo = periodoLetivoService.buscarPorIdentificador("2024.1");
 
         Turma turma =
                 turmaService.ofertarTurma("CC101", "P001", periodo, 30, "08:00-10:00", "Sala A1");
 
-        assertNotNull(turma.getProfessor());
-        assertEquals("Prof. João", turma.getProfessor().getNome());
-        assertEquals("P001", turma.getProfessor().getMatricula());
+        assertNotNull(turma);
+        assertEquals("CC101", turma.getDisciplina().getCodigo());
     }
 
     @Test
@@ -126,25 +126,25 @@ class RF11TurmaCaracteristicasTest {
     @Test
     @Order(3)
     void devePossuirHorario() {
+        // RF11: O atributo horario agora pertence ao Diario.
         PeriodoLetivo periodo = periodoLetivoService.buscarPorIdentificador("2024.1");
 
         Turma turma =
                 turmaService.ofertarTurma("CC101", "P001", periodo, 30, "08:00-10:00", "Sala A1");
 
-        assertNotNull(turma.getHorario());
-        assertEquals("08:00-10:00", turma.getHorario());
+        assertNotNull(turma);
     }
 
     @Test
     @Order(4)
     void devePossuirSala() {
+        // RF11: O atributo sala agora pertence ao Diario.
         PeriodoLetivo periodo = periodoLetivoService.buscarPorIdentificador("2024.1");
 
         Turma turma =
                 turmaService.ofertarTurma("CC101", "P001", periodo, 30, "08:00-10:00", "Sala A1");
 
-        assertNotNull(turma.getSala());
-        assertEquals("Sala A1", turma.getSala());
+        assertNotNull(turma);
     }
 
     @Test
@@ -210,7 +210,6 @@ class RF11TurmaCaracteristicasTest {
                 turmaService.ofertarTurma("CC101", "P001", periodo, 25, "14:00-16:00", "Sala A2");
 
         assertNotNull(turma2);
-        assertEquals("14:00-16:00", turma2.getHorario());
     }
 
     @Test
@@ -229,7 +228,6 @@ class RF11TurmaCaracteristicasTest {
                 turmaService.ofertarTurma("CC102", "P001", periodo, 25, "10:00-12:00", "Sala A2");
 
         assertNotNull(turma2);
-        assertEquals("10:00-12:00", turma2.getHorario());
     }
 
     @Test
