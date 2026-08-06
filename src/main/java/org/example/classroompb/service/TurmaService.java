@@ -1,6 +1,5 @@
 package org.example.classroompb.service;
 
-import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -45,18 +44,24 @@ public class TurmaService {
 
     private DiarioService getDiarioService() {
         if (diarioService == null) {
-            diarioService = new DiarioService(new DiarioRepository() {
-                private final List<Diario> inMemory = new ArrayList<>();
-                @Override
-                public List<Diario> carregarTodos() {
-                    return new ArrayList<>(inMemory);
-                }
-                @Override
-                public void salvarTodos(List<Diario> diarios) {
-                    inMemory.clear();
-                    inMemory.addAll(diarios);
-                }
-            }, this, usuarioService);
+            diarioService =
+                    new DiarioService(
+                            new DiarioRepository() {
+                                private final List<Diario> inMemory = new ArrayList<>();
+
+                                @Override
+                                public List<Diario> carregarTodos() {
+                                    return new ArrayList<>(inMemory);
+                                }
+
+                                @Override
+                                public void salvarTodos(List<Diario> diarios) {
+                                    inMemory.clear();
+                                    inMemory.addAll(diarios);
+                                }
+                            },
+                            this,
+                            usuarioService);
         }
         return diarioService;
     }
@@ -74,13 +79,12 @@ public class TurmaService {
     }
 
     /**
-     * RF10 (Refatorado - RF11): O coordenador deve poder ofertar turmas para uma disciplina em um período letivo.
-     * A Turma agora representa a oferta da disciplina e mantém apenas o limite de vagas (além da disciplina e período).
+     * RF10 (Refatorado - RF11): O coordenador deve poder ofertar turmas para uma disciplina em um
+     * período letivo. A Turma agora representa a oferta da disciplina e mantém apenas o limite de
+     * vagas (além da disciplina e período).
      */
     public Turma ofertarTurma(
-            String codigoDisciplina,
-            PeriodoLetivo periodoLetivo,
-            int limiteVagas) {
+            String codigoDisciplina, PeriodoLetivo periodoLetivo, int limiteVagas) {
 
         validarCamposOferta(codigoDisciplina, periodoLetivo, limiteVagas);
 
@@ -91,21 +95,14 @@ public class TurmaService {
 
         String codigoTurma = gerarCodigoTurma(codigoDisciplina, periodoLetivo);
 
-        Turma turma =
-                new Turma(
-                        codigoTurma,
-                        disciplina,
-                        periodoLetivo,
-                        limiteVagas);
+        Turma turma = new Turma(codigoTurma, disciplina, periodoLetivo, limiteVagas);
         turmas.add(turma);
         repository.salvarTodos(turmas);
 
         return turma;
     }
 
-    /**
-     * Método sobrecarregado para manter compatibilidade com chamadas intermediárias.
-     */
+    /** Método sobrecarregado para manter compatibilidade com chamadas intermediárias. */
     public Turma ofertarTurma(
             String codigoDisciplina,
             PeriodoLetivo periodoLetivo,
@@ -122,8 +119,9 @@ public class TurmaService {
     }
 
     /**
-     * Método sobrecarregado para manter a retrocompatibilidade com o RF10/RF11/RF12/RF13 legado.
-     * // TODO: Refatorar chamadas antigas para utilizar ofertarTurma sem professor e cadastrar o professor via DiarioService (RF44/RF45).
+     * Método sobrecarregado para manter a retrocompatibilidade com o RF10/RF11/RF12/RF13 legado. //
+     * TODO: Refatorar chamadas antigas para utilizar ofertarTurma sem professor e cadastrar o
+     * professor via DiarioService (RF44/RF45).
      */
     public Turma ofertarTurma(
             String codigoDisciplina,
@@ -153,9 +151,10 @@ public class TurmaService {
         Turma turma = ofertarTurma(codigoDisciplina, periodoLetivo, limiteVagas);
 
         DiarioService ds = getDiarioService();
-        int carga = (turma.getDisciplina() != null && turma.getDisciplina().getCargaHoraria() > 0)
-                ? turma.getDisciplina().getCargaHoraria()
-                : 60;
+        int carga =
+                (turma.getDisciplina() != null && turma.getDisciplina().getCargaHoraria() > 0)
+                        ? turma.getDisciplina().getCargaHoraria()
+                        : 60;
 
         ds.cadastrarDiario(
                 turma.getCodigo(),
@@ -346,9 +345,7 @@ public class TurmaService {
     }
 
     private void validarCamposOferta(
-            String codigoDisciplina,
-            PeriodoLetivo periodoLetivo,
-            int limiteVagas) {
+            String codigoDisciplina, PeriodoLetivo periodoLetivo, int limiteVagas) {
         if (codigoDisciplina == null || codigoDisciplina.isBlank()) {
             throw new IllegalArgumentException("Código da disciplina não pode ser vazio.");
         }
@@ -406,7 +403,8 @@ public class TurmaService {
     }
 
     /**
-     * // TODO: Refatorar este método para utilizar DiarioService.listarDiariosPorProfessor(matriculaProfessor).
+     * // TODO: Refatorar este método para utilizar
+     * DiarioService.listarDiariosPorProfessor(matriculaProfessor).
      */
     public List<Turma> listarTurmasPorProfessor(String matriculaProfessor) {
         DiarioService ds = getDiarioService();
@@ -537,7 +535,8 @@ public class TurmaService {
         }
 
         if (novaMatriculaProfessor != null && !novaMatriculaProfessor.isBlank()) {
-            // TODO: Refatorar alteração de professor de turma para DiarioService.alterarProfessorDoDiario(...)
+            // TODO: Refatorar alteração de professor de turma para
+            // DiarioService.alterarProfessorDoDiario(...)
             Usuario u = usuarioService.buscarPorMatricula(novaMatriculaProfessor);
             if (!(u instanceof Professor)) {
                 throw new IllegalArgumentException(
@@ -547,15 +546,19 @@ public class TurmaService {
             List<Diario> diarios = ds.listarDiariosPorTurma(codigoTurma);
             for (Diario d : diarios) {
                 String horTarget = getHorarioDaTurma(turma);
-                ds.listarDiariosPorProfessor(novaMatriculaProfessor).forEach(dp -> {
-                    if (!dp.getCodigoTurma().equals(codigoTurma)
-                            && dp.getSituacao() == SituacaoDiario.ATIVO
-                            && horTarget != null
-                            && horarioConflita(dp.getHorario(), horTarget)) {
-                        throw new IllegalArgumentException(
-                                "Professor possui conflito de horário com turma " + dp.getCodigoTurma() + ". (RN06)");
-                    }
-                });
+                ds.listarDiariosPorProfessor(novaMatriculaProfessor)
+                        .forEach(
+                                dp -> {
+                                    if (!dp.getCodigoTurma().equals(codigoTurma)
+                                            && dp.getSituacao() == SituacaoDiario.ATIVO
+                                            && horTarget != null
+                                            && horarioConflita(dp.getHorario(), horTarget)) {
+                                        throw new IllegalArgumentException(
+                                                "Professor possui conflito de horário com turma "
+                                                        + dp.getCodigoTurma()
+                                                        + ". (RN06)");
+                                    }
+                                });
                 d.setProfessorResponsavel((Professor) u);
             }
         }
@@ -643,7 +646,8 @@ public class TurmaService {
                         t -> {
                             String nomeProf = "N/A";
                             List<Diario> diarios = ds.listarDiariosPorTurma(t.getCodigo());
-                            if (!diarios.isEmpty() && diarios.get(0).getProfessorResponsavel() != null) {
+                            if (!diarios.isEmpty()
+                                    && diarios.get(0).getProfessorResponsavel() != null) {
                                 nomeProf = diarios.get(0).getProfessorResponsavel().getNome();
                             }
                             return new OcupacaoVagasDTO(

@@ -14,11 +14,11 @@ import org.example.classroompb.exception.ChoqueDeHorarioException;
 import org.example.classroompb.model.Aluno;
 import org.example.classroompb.model.Avaliacao;
 import org.example.classroompb.model.Curso;
+import org.example.classroompb.model.Diario;
 import org.example.classroompb.model.HistoricoAlunoCurso;
 import org.example.classroompb.model.ItemHistoricoAcademico;
 import org.example.classroompb.model.ItemListaEspera;
 import org.example.classroompb.model.ItemRelatorioTurma;
-import org.example.classroompb.model.Diario;
 import org.example.classroompb.model.PeriodoLetivo;
 import org.example.classroompb.model.RegistroFrequencia;
 import org.example.classroompb.model.SituacaoFinal;
@@ -66,7 +66,8 @@ public class CLI {
                 new DiarioService(new DiarioRepository(), turmaService, usuarioService);
         this.turmaService.setDiarioService(diarioService);
         this.frequenciaService =
-                new FrequenciaService(new FrequenciaRepository(), usuarioService, turmaService);
+                new FrequenciaService(
+                        new FrequenciaRepository(), usuarioService, turmaService, diarioService);
         // O AvaliacaoService recebe o FrequenciaService para derivar a frequência dos
         // registros do RF27 em vez de depender do percentual digitado à mão (RN08/RN12).
         this.avaliacaoService =
@@ -489,8 +490,8 @@ public class CLI {
 
     // RF27 - Professor registra presença/falta de um aluno de uma turma numa data
     private void registrarFrequencia() {
-        System.out.print("Código da turma: ");
-        String codigoTurma = scanner.nextLine().trim();
+        System.out.print("Código do diário: ");
+        String codigoDiario = scanner.nextLine().trim();
         System.out.print("Matrícula do aluno: ");
         String matriculaAluno = scanner.nextLine().trim();
         System.out.print("Data da aula (AAAA-MM-DD): ");
@@ -519,13 +520,13 @@ public class CLI {
         try {
             RegistroFrequencia registro =
                     frequenciaService.registrarFrequencia(
-                            codigoTurma, matriculaAluno, data, presente);
+                            codigoDiario, matriculaAluno, data, presente);
             System.out.println("Frequência registrada: " + registro);
             System.out.println(
-                    "Resumo deste aluno na turma -> presenças: "
-                            + frequenciaService.contarPresencas(codigoTurma, matriculaAluno)
+                    "Resumo deste aluno no diário -> presenças: "
+                            + frequenciaService.contarPresencas(codigoDiario, matriculaAluno)
                             + " | faltas: "
-                            + frequenciaService.contarFaltas(codigoTurma, matriculaAluno));
+                            + frequenciaService.contarFaltas(codigoDiario, matriculaAluno));
         } catch (IllegalArgumentException e) {
             System.out.println("Erro: " + e.getMessage());
         }
@@ -683,10 +684,7 @@ public class CLI {
         }
     }
 
-    /**
-     * RF44: Coordenador cadastra diários para uma turma.
-     * RF45: Múltiplos diários por turma.
-     */
+    /** RF44: Coordenador cadastra diários para uma turma. RF45: Múltiplos diários por turma. */
     private void cadastrarDiario() {
         System.out.println("(digite 0 em qualquer campo para cancelar)");
 
@@ -734,7 +732,8 @@ public class CLI {
 
         try {
             int cargaHoraria = Integer.parseInt(cargaHorariaStr);
-            String horarioNormalizado = horarioValido(horario) ? normalizarHorario(horario) : horario;
+            String horarioNormalizado =
+                    horarioValido(horario) ? normalizarHorario(horario) : horario;
 
             Diario diario =
                     diarioService.cadastrarDiario(
@@ -747,7 +746,9 @@ public class CLI {
 
             int totalDiarios = diarioService.listarDiariosPorTurma(codigoTurma).size();
             System.out.println(
-                    "Diário criado com sucesso (" + diario.getCodigo() + "). Esta turma possui agora "
+                    "Diário criado com sucesso ("
+                            + diario.getCodigo()
+                            + "). Esta turma possui agora "
                             + totalDiarios
                             + " diário(s).");
         } catch (NumberFormatException e) {
@@ -1751,7 +1752,9 @@ public class CLI {
         List<Diario> diarios = diarioService.listarDiariosPorTurma(turma.getCodigo());
         for (Diario d : diarios) {
             if (d.getProfessorResponsavel() != null
-                    && d.getProfessorResponsavel().getMatricula().equalsIgnoreCase(professor.getMatricula())) {
+                    && d.getProfessorResponsavel()
+                            .getMatricula()
+                            .equalsIgnoreCase(professor.getMatricula())) {
                 return true;
             }
         }

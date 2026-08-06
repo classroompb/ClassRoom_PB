@@ -18,10 +18,7 @@ public class Turma implements Serializable {
     private boolean fechada;
 
     public Turma(
-            String codigo,
-            Disciplina disciplina,
-            PeriodoLetivo periodoLetivo,
-            int limiteVagas) {
+            String codigo, Disciplina disciplina, PeriodoLetivo periodoLetivo, int limiteVagas) {
         this.codigo = codigo;
         this.disciplina = disciplina;
         this.periodoLetivo = periodoLetivo;

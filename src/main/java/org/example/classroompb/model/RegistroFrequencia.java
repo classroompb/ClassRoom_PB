@@ -13,23 +13,21 @@ import java.time.LocalDate;
 public class RegistroFrequencia implements Serializable {
 
     private static final long serialVersionUID = 1L;
-
-    // TODO: Refatorar este atributo de codigoTurma para codigoDiario para apontar para a execução da oferta (Diario).
-    private String codigoTurma;
+    private String codigoDiario;
     private String matriculaAluno;
     private LocalDate data;
     private boolean presente;
 
     public RegistroFrequencia(
-            String codigoTurma, String matriculaAluno, LocalDate data, boolean presente) {
-        this.codigoTurma = codigoTurma;
+            String codigoDiario, String matriculaAluno, LocalDate data, boolean presente) {
+        this.codigoDiario = codigoDiario;
         this.matriculaAluno = matriculaAluno;
         this.data = data;
         this.presente = presente;
     }
 
-    public String getCodigoTurma() {
-        return codigoTurma;
+    public String getCodigoDiario() {
+        return codigoDiario;
     }
 
     public String getMatriculaAluno() {
@@ -53,7 +51,7 @@ public class RegistroFrequencia implements Serializable {
     public String toString() {
         return "RegistroFrequencia{"
                 + "turma='"
-                + codigoTurma
+                + codigoDiario
                 + '\''
                 + ", aluno='"
                 + matriculaAluno

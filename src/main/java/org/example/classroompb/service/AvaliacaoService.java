@@ -23,6 +23,13 @@ import org.example.classroompb.model.Usuario;
 import org.example.classroompb.repository.AvaliacaoRepository;
 
 // Avaliação da Release 3: lançamento de notas (RF31), média (RF32) e situação final (RF33).
+//
+// TODO (próxima sprint): esta classe ainda opera inteiramente sobre codigoTurma
+// (lancarNota, alterarNota, registrarFrequencia, calcularMedia, buscarAvaliacao, listarPorTurma,
+// obterOuCriarAvaliacao, fecharTurma). O RF48 pede lançamento de notas por avaliação (codigoDiario
+// + codigoAvaliacao do RF47), então este serviço ainda precisa ser migrado de "boletim por turma"
+// para "boletim por diário/avaliação". Não migrado aqui de propósito, para não misturar o RF46
+// (frequência por diário) com o RF48 (notas por avaliação) na mesma mudança.
 public class AvaliacaoService {
 
     // RN08 - frequência mínima para aprovação
@@ -46,9 +53,15 @@ public class AvaliacaoService {
     }
 
     /**
-     * Construtor integrado ao RF27. Quando o aluno tem registros de presença/falta lançados, a
-     * frequência da situação final passa a ser derivada desses registros em vez do percentual
-     * digitado à mão. É assim que o CLI monta o serviço.
+     * Construtor integrado ao RF27/RF46. Quando o aluno tem registros de presença/falta lançados em
+     * algum diário da turma, a frequência da situação final passa a ser derivada desses registros
+     * em vez do percentual digitado à mão.
+     *
+     * <p>Note que este serviço não sabe (nem precisa saber) que uma turma tem vários diários — quem
+     * resolve "turma → diários → registros" é o próprio {@link FrequenciaService}, através de
+     * {@link FrequenciaService#temRegistrosNaTurma(String, String)} e {@link
+     * FrequenciaService#calcularPercentualDaTurma(String, String)}. É assim que o CLI monta o
+     * serviço.
      */
     public AvaliacaoService(
             AvaliacaoRepository repository,
@@ -60,7 +73,8 @@ public class AvaliacaoService {
         this.avaliacoes = repository.carregarTodos();
     }
 
-    // TODO: Refatorar... Este serviço futuramente operará sobre o codigoDiario (execução da oferta) ao invés do codigoTurma.
+    // TODO: Refatorar... Este serviço futuramente operará sobre o codigoDiario (execução da oferta)
+    // ao invés do codigoTurma.
     // RF31 - Professor lança uma nota para um aluno de uma turma (ou diário)
     public void lancarNota(String codigoTurma, String matriculaAluno, double nota) {
         Avaliacao avaliacao = obterOuCriarAvaliacao(codigoTurma, matriculaAluno);
@@ -90,9 +104,9 @@ public class AvaliacaoService {
     /**
      * Registra a frequência (0..100) do aluno na turma informando o percentual direto.
      *
-     * <p>Usar só quando não há registros de aula do RF27. Se houver, o {@link
-     * #definirSituacaoFinal(String, String)} recalcula a frequência a partir deles e sobrescreve o
-     * valor gravado aqui, porque os registros são a fonte de verdade.
+     * <p>Usar só quando não há registros de aula (RF27/RF46) em nenhum diário da turma. Se houver,
+     * o {@link #definirSituacaoFinal(String, String)} recalcula a frequência a partir deles e
+     * sobrescreve o valor gravado aqui, porque os registros são a fonte de verdade.
      */
     public void registrarFrequencia(String codigoTurma, String matriculaAluno, double percentual) {
         Avaliacao avaliacao = obterOuCriarAvaliacao(codigoTurma, matriculaAluno);
@@ -101,14 +115,21 @@ public class AvaliacaoService {
     }
 
     /**
-     * Frequência que vale para a situação final. Se o aluno tem registros de presença/falta (RF27),
-     * o percentual vem deles. Se não tem, vale o que foi informado à mão.
+     * RF46: frequência que vale para a situação final.
+     *
+     * <p>Delega inteiramente ao {@link FrequenciaService}: se o aluno tem registros de aula em
+     * algum diário da turma, o percentual vem de lá (agregado por ele, não por este serviço). Se
+     * não tem — ou se não há {@code FrequenciaService} configurado —, vale o percentual informado
+     * manualmente em {@link Avaliacao#getFrequencia()}. Este serviço não conhece {@code Diario}, só
+     * "turma" e "aluno".
      */
     private double frequenciaVigente(Avaliacao avaliacao) {
-        String turma = avaliacao.getCodigoTurma();
-        String aluno = avaliacao.getMatriculaAluno();
-        if (frequenciaService != null && frequenciaService.temRegistros(turma, aluno)) {
-            return frequenciaService.calcularPercentualFrequencia(turma, aluno);
+        String codigoTurma = avaliacao.getCodigoTurma();
+        String matriculaAluno = avaliacao.getMatriculaAluno();
+
+        if (frequenciaService != null
+                && frequenciaService.temRegistrosNaTurma(codigoTurma, matriculaAluno)) {
+            return frequenciaService.calcularPercentualDaTurma(codigoTurma, matriculaAluno);
         }
         return avaliacao.getFrequencia();
     }
@@ -127,9 +148,17 @@ public class AvaliacaoService {
                             + matriculaAluno
                             + ".");
         }
-        // RF27: se o professor lançou presença/falta, a frequência real prevalece sobre o
-        // percentual informado à mão. Grava de volta para o campo não ficar mentindo.
+        // RF27/RF46: se o professor lançou presença/falta em algum diário da turma, a frequência
+        // real prevalece sobre o percentual informado à mão.
         double frequencia = frequenciaVigente(avaliacao);
+        // NOTA: isto grava um "retrato" da frequência no momento do cálculo — na prática o campo
+        // avaliacao.frequencia virou um cache. Se o professor lançar mais aulas depois (ex.:
+        // frequência sobe de 75% pra 82%), este valor gravado fica desatualizado até a situação
+        // final ser recalculada de novo. Não quebra nada hoje porque frequenciaVigente() sempre
+        // recalcula a partir dos registros de aula antes de qualquer decisão (RN08/RN12) — o
+        // campo avaliacao.frequencia nunca é lido "cru" pra decidir situação, só serve de
+        // fallback quando não há registros de aula. Mas vale ter isso em mente se algum
+        // relatório futuro passar a ler avaliacao.getFrequencia() diretamente sem recalcular.
         avaliacao.setFrequencia(frequencia);
 
         SituacaoFinal situacao = calcularSituacao(avaliacao.calcularMedia(), frequencia);
@@ -230,10 +259,10 @@ public class AvaliacaoService {
         for (String matricula : matriculas) {
             Avaliacao avaliacao = buscarAvaliacao(codigoTurma, matricula);
             if (avaliacao != null) {
-                // Consolida a situação final no fechamento (RF33). Usa a frequência vigente: os
-                // registros de presença/falta do RF27 quando existirem, senão o percentual
-                // informado à mão. Assim "notas consolidadas" reflete a situação de fato, e a
-                // turma não fica fechada com avaliações ainda EM_ANDAMENTO.
+                // Consolida a situação final no fechamento (RF33). Mesma ressalva de cache do
+                // definirSituacaoFinal(): o valor gravado aqui é um retrato do momento do
+                // fechamento, mas como a turma fica fechada a partir daqui, não há mais aulas
+                // futuras que o tornariam desatualizado.
                 double frequencia = frequenciaVigente(avaliacao);
                 avaliacao.setFrequencia(frequencia);
                 avaliacao.setSituacao(calcularSituacao(avaliacao.calcularMedia(), frequencia));
