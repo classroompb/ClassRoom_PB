@@ -2,6 +2,7 @@ package org.example.classroompb.cli;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import java.util.InputMismatchException;
 import java.util.List;
 import java.util.Scanner;
 import java.util.function.Predicate;
@@ -25,6 +26,7 @@ import org.example.classroompb.model.SituacaoFinal;
 import org.example.classroompb.model.TipoUsuario;
 import org.example.classroompb.model.Turma;
 import org.example.classroompb.model.Usuario;
+import org.example.classroompb.repository.AvaliacaoDiarioRepository;
 import org.example.classroompb.repository.AvaliacaoRepository;
 import org.example.classroompb.repository.CursoRepository;
 import org.example.classroompb.repository.DiarioRepository;
@@ -33,6 +35,7 @@ import org.example.classroompb.repository.FrequenciaRepository;
 import org.example.classroompb.repository.PeriodoLetivoRepository;
 import org.example.classroompb.repository.TurmaRepository;
 import org.example.classroompb.repository.UsuarioRepository;
+import org.example.classroompb.service.AvaliacaoDiarioService;
 import org.example.classroompb.service.AvaliacaoService;
 import org.example.classroompb.service.CursoService;
 import org.example.classroompb.service.DiarioService;
@@ -52,6 +55,7 @@ public class CLI {
     private final DiarioService diarioService;
     private final FrequenciaService frequenciaService;
     private final AvaliacaoService avaliacaoService;
+    private final AvaliacaoDiarioService avaliacaoDiarioService;
     private final Scanner scanner;
     private Usuario usuarioLogado;
 
@@ -71,6 +75,8 @@ public class CLI {
         // registros do RF27 em vez de depender do percentual digitado à mão (RN08/RN12).
         this.avaliacaoService =
                 new AvaliacaoService(new AvaliacaoRepository(), turmaService, frequenciaService);
+        this.avaliacaoDiarioService =
+                new AvaliacaoDiarioService(new AvaliacaoDiarioRepository(), diarioService);
         this.scanner = new Scanner(System.in);
     }
 
@@ -1210,65 +1216,66 @@ public class CLI {
     }
 
     /**
-     * RF31 - O professor lança as notas dos alunos de uma turma sua. Percorre os alunos
-     * matriculados e registra a nota informada para cada um (Enter pula o aluno).
+     * RF48 - O professor lança as notas dos alunos por avaliação dentro de um diário.
+     * Solicita via Scanner o código do diário, a matrícula do aluno, o número da avaliação (etapa) e o valor da nota.
+     * Trata InputMismatchException, NumberFormatException e exceções do Service com mensagens amigáveis.
      */
     private void lancarNotas() {
-        List<Turma> turmas = turmaService.listarTurmasPorProfessor(usuarioLogado.getMatricula());
-        if (turmas.isEmpty()) {
-            System.out.println("Você não é responsável por nenhuma turma.");
+        System.out.println("\n=== LANÇAMENTO DE NOTAS POR DIÁRIO (RF48) ===");
+
+        List<Diario> diarios = diarioService.listarDiariosPorProfessor(usuarioLogado.getMatricula());
+        if (diarios.isEmpty()) {
+            System.out.println("Você não é responsável por nenhum diário.");
             return;
         }
 
-        System.out.println("\nSuas turmas:");
-        for (Turma t : turmas) {
-            System.out.println(
-                    "   "
-                            + t.getCodigo()
-                            + " - "
-                            + t.getDisciplina().getNome()
-                            + " ("
-                            + t.getTotalMatriculados()
-                            + " aluno(s))");
+        System.out.println("Seus diários ativos:");
+        for (Diario d : diarios) {
+            System.out.println("   - Código: " + d.getCodigo() + " | Descrição: " + d.getDescricao() + " | Situação: " + d.getSituacao());
         }
 
-        System.out.print("Código da turma: ");
-        String codigoTurma = scanner.nextLine().trim();
-
-        Turma turma = turmaService.buscarPorCodigo(codigoTurma);
-        if (turma == null) {
-            System.out.println("Erro: Turma não encontrada.");
-            return;
-        }
-        if (!ehProfessorDaTurma(turma, usuarioLogado)) {
-            System.out.println("Erro: você não é o professor responsável por esta turma.");
+        System.out.print("Código do diário: ");
+        String codigoDiario = scanner.nextLine().trim();
+        if (codigoDiario.isEmpty()) {
+            System.out.println("Erro: Código do diário não pode ser vazio.");
             return;
         }
 
-        List<String> alunos = turma.getAlunoMatriculados();
-        if (alunos.isEmpty()) {
-            System.out.println("Nenhum aluno matriculado nesta turma.");
+        System.out.print("Matrícula do aluno: ");
+        String matriculaAluno = scanner.nextLine().trim();
+        if (matriculaAluno.isEmpty()) {
+            System.out.println("Erro: Matrícula do aluno não pode ser vazia.");
             return;
         }
 
-        System.out.println("\nDigite a nota de cada aluno (0 a 10, Enter para pular):");
-        for (String matricula : alunos) {
-            Usuario aluno = usuarioService.buscarPorMatricula(matricula);
-            String nome = (aluno != null) ? aluno.getNome() : matricula;
-            System.out.print("   " + nome + " (" + matricula + "): ");
-            String entrada = scanner.nextLine().trim();
-            if (entrada.isEmpty()) {
-                continue;
-            }
-            try {
-                double nota = Double.parseDouble(entrada.replace(",", "."));
-                avaliacaoService.lancarNota(codigoTurma, matricula, nota);
-                System.out.println("      Nota " + nota + " lançada.");
-            } catch (NumberFormatException e) {
-                System.out.println("      Erro: nota inválida.");
-            } catch (IllegalArgumentException e) {
-                System.out.println("      Erro: " + e.getMessage());
-            }
+        System.out.print("Número da avaliação (ex: 1 para primeira nota): ");
+        String etapaTexto = scanner.nextLine().trim();
+        int etapaAvaliacao;
+        try {
+            etapaAvaliacao = Integer.parseInt(etapaTexto);
+        } catch (NumberFormatException | InputMismatchException e) {
+            System.out.println("Erro: O número da avaliação deve ser um valor numérico inteiro (ex: 1).");
+            return;
+        }
+
+        System.out.print("Valor da nota (0.0 a 10.0): ");
+        String notaTexto = scanner.nextLine().trim();
+        double nota;
+        try {
+            nota = Double.parseDouble(notaTexto.replace(",", "."));
+        } catch (NumberFormatException | InputMismatchException e) {
+            System.out.println("Erro: O valor da nota deve ser um número decimal válido (ex: 8.5).");
+            return;
+        }
+
+        try {
+            avaliacaoDiarioService.lancarNota(codigoDiario, matriculaAluno, etapaAvaliacao, nota);
+            System.out.println("Sucesso: Nota " + nota + " lançada para o aluno (" + matriculaAluno 
+                    + ") na avaliação " + etapaAvaliacao + " do diário " + codigoDiario + ".");
+        } catch (IllegalArgumentException | AcessoNegadoException e) {
+            System.out.println("Erro ao lançar nota: " + e.getMessage());
+        } catch (Exception e) {
+            System.out.println("Erro inesperado: " + e.getMessage());
         }
     }
 
