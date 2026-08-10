@@ -7,21 +7,27 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.List;
 import org.example.classroompb.model.Avaliacao;
+import org.example.classroompb.model.AvaliacaoDiario;
 import org.example.classroompb.model.Curso;
+import org.example.classroompb.model.Diario;
 import org.example.classroompb.model.Disciplina;
 import org.example.classroompb.model.HistoricoAlunoCurso;
 import org.example.classroompb.model.PeriodoLetivo;
 import org.example.classroompb.model.SituacaoFinal;
 import org.example.classroompb.model.Turma;
 import org.example.classroompb.model.Usuario;
+import org.example.classroompb.repository.AvaliacaoDiarioRepository;
 import org.example.classroompb.repository.AvaliacaoRepository;
 import org.example.classroompb.repository.CursoRepository;
+import org.example.classroompb.repository.DiarioRepository;
 import org.example.classroompb.repository.DisciplinaRepository;
 import org.example.classroompb.repository.PeriodoLetivoRepository;
 import org.example.classroompb.repository.TurmaRepository;
 import org.example.classroompb.repository.UsuarioRepository;
+import org.example.classroompb.service.AvaliacaoDiarioService;
 import org.example.classroompb.service.AvaliacaoService;
 import org.example.classroompb.service.CursoService;
+import org.example.classroompb.service.DiarioService;
 import org.example.classroompb.service.DisciplinaService;
 import org.example.classroompb.service.PeriodoLetivoService;
 import org.example.classroompb.service.TurmaService;
@@ -33,7 +39,7 @@ import org.junit.jupiter.api.Test;
  * RF39 — o coordenador deve poder consultar o histórico dos alunos do curso.
  *
  * <p>Cobre o vínculo Aluno-Curso (novo, feito via {@code UsuarioService.vincularAlunoACurso}), a
- * listagem de alunos por curso e a montagem do histórico agrupado (reaproveitando o RF37).
+ * listagem de alunos por curso e a montagem do histórico agrupado (reaproveitando o RF37/RF48).
  */
 class RF39HistoricoAlunosCursoTest {
 
@@ -42,6 +48,8 @@ class RF39HistoricoAlunosCursoTest {
     private DisciplinaService disciplinaService;
     private PeriodoLetivoService periodoLetivoService;
     private TurmaService turmaService;
+    private DiarioService diarioService;
+    private AvaliacaoDiarioService avaliacaoDiarioService;
     private AvaliacaoService avaliacaoService;
 
     static class UsuarioRepositorioFake extends UsuarioRepository {
@@ -119,6 +127,36 @@ class RF39HistoricoAlunosCursoTest {
         }
     }
 
+    static class DiarioRepositorioFake extends DiarioRepository {
+        private final List<Diario> lista = new ArrayList<>();
+
+        @Override
+        public List<Diario> carregarTodos() {
+            return new ArrayList<>(lista);
+        }
+
+        @Override
+        public void salvarTodos(List<Diario> diarios) {
+            lista.clear();
+            lista.addAll(diarios);
+        }
+    }
+
+    static class AvaliacaoDiarioRepositorioFake extends AvaliacaoDiarioRepository {
+        private final List<AvaliacaoDiario> lista = new ArrayList<>();
+
+        @Override
+        public List<AvaliacaoDiario> carregarTodos() {
+            return new ArrayList<>(lista);
+        }
+
+        @Override
+        public void salvarTodos(List<AvaliacaoDiario> avaliacoes) {
+            lista.clear();
+            lista.addAll(avaliacoes);
+        }
+    }
+
     static class AvaliacaoRepositorioFake extends AvaliacaoRepository {
         private final List<Avaliacao> lista = new ArrayList<>();
 
@@ -142,7 +180,16 @@ class RF39HistoricoAlunosCursoTest {
         periodoLetivoService = new PeriodoLetivoService(new PeriodoLetivoRepositorioFake());
         turmaService =
                 new TurmaService(new TurmaRepositorioFake(), usuarioService, disciplinaService);
-        avaliacaoService = new AvaliacaoService(new AvaliacaoRepositorioFake(), turmaService);
+        diarioService =
+                new DiarioService(new DiarioRepositorioFake(), turmaService, usuarioService);
+        avaliacaoDiarioService =
+                new AvaliacaoDiarioService(new AvaliacaoDiarioRepositorioFake(), diarioService);
+        avaliacaoService =
+                new AvaliacaoService(
+                        new AvaliacaoRepositorioFake(),
+                        turmaService,
+                        diarioService,
+                        avaliacaoDiarioService);
 
         cursoService.cadastrar("CC", "Ciência da Computação");
         cursoService.cadastrar("ADS", "Análise e Desenvolvimento de Sistemas");
@@ -160,6 +207,20 @@ class RF39HistoricoAlunosCursoTest {
                 turmaService.ofertarTurma("CC101", "P001", periodo, 5, "08:00-10:00", "Sala A1");
         turmaService.solicitarMatricula(turma.getCodigo(), matriculaAluno);
         return turma;
+    }
+
+    /** RF48: cria o diário da turma com uma única avaliação (peso 1.0, nota máxima 10.0). */
+    private AvaliacaoDiario diarioComAvaliacao(Turma turma) {
+        Diario diario =
+                diarioService.cadastrarDiario(
+                        turma.getCodigo(),
+                        "Diário " + turma.getCodigo(),
+                        "P001",
+                        "08:00-10:00",
+                        "Sala A1",
+                        60);
+        return avaliacaoDiarioService.cadastrarAvaliacao(
+                diario.getCodigo(), "P001", "Avaliação 1", 1, 1.0, 10.0);
     }
 
     // ---- vincularAlunoACurso ----
@@ -239,8 +300,9 @@ class RF39HistoricoAlunosCursoTest {
 
         Turma turma = ofertarEMatricular("A001");
         turmaService.solicitarMatricula(turma.getCodigo(), "A002");
+        AvaliacaoDiario avaliacao1 = diarioComAvaliacao(turma);
 
-        avaliacaoService.lancarNota(turma.getCodigo(), "A001", 8.0);
+        avaliacaoService.lancarNota(avaliacao1.getCodigo(), "A001", 8.0);
         avaliacaoService.registrarFrequencia(turma.getCodigo(), "A001", 90.0);
         avaliacaoService.definirSituacaoFinal(turma.getCodigo(), "A001");
         // Aluno 2 matriculado mas sem notas lançadas ainda
@@ -294,7 +356,9 @@ class RF39HistoricoAlunosCursoTest {
 
         Turma turma = ofertarEMatricular("A001");
         turmaService.solicitarMatricula(turma.getCodigo(), "A002");
-        avaliacaoService.lancarNota(turma.getCodigo(), "A002", 10.0);
+        AvaliacaoDiario avaliacao1 = diarioComAvaliacao(turma);
+
+        avaliacaoService.lancarNota(avaliacao1.getCodigo(), "A002", 10.0);
         avaliacaoService.registrarFrequencia(turma.getCodigo(), "A002", 100.0);
         avaliacaoService.definirSituacaoFinal(turma.getCodigo(), "A002");
 

@@ -7,10 +7,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.example.classroompb.dto.NotaAvaliacaoDTO;
 import org.example.classroompb.dto.ReprovacaoDisciplinaDTO;
 import org.example.classroompb.exception.AcessoNegadoException;
 import org.example.classroompb.model.Aluno;
 import org.example.classroompb.model.Avaliacao;
+import org.example.classroompb.model.AvaliacaoDiario;
+import org.example.classroompb.model.Diario;
 import org.example.classroompb.model.Disciplina;
 import org.example.classroompb.model.HistoricoAlunoCurso;
 import org.example.classroompb.model.ItemHistoricoAcademico;
@@ -22,14 +25,19 @@ import org.example.classroompb.model.Turma;
 import org.example.classroompb.model.Usuario;
 import org.example.classroompb.repository.AvaliacaoRepository;
 
-// Avaliação da Release 3: lançamento de notas (RF31), média (RF32) e situação final (RF33).
-//
-// TODO (próxima sprint): esta classe ainda opera inteiramente sobre codigoTurma
-// (lancarNota, alterarNota, registrarFrequencia, calcularMedia, buscarAvaliacao, listarPorTurma,
-// obterOuCriarAvaliacao, fecharTurma). O RF48 pede lançamento de notas por avaliação (codigoDiario
-// + codigoAvaliacao do RF47), então este serviço ainda precisa ser migrado de "boletim por turma"
-// para "boletim por diário/avaliação". Não migrado aqui de propósito, para não misturar o RF46
-// (frequência por diário) com o RF48 (notas por avaliação) na mesma mudança.
+/**
+ * Avaliação da Release 3: lançamento de notas (RF31/RF48), média (RF32) e situação final (RF33).
+ *
+ * <p>RF48: as notas deixaram de ser lançadas soltas por turma para serem lançadas por avaliação
+ * dentro do diário — cada nota se refere a uma {@link AvaliacaoDiario} específica (RF47),
+ * identificada pelo seu código. Este serviço resolve avaliação -&gt; diário -&gt; turma para saber
+ * em qual boletim ({@link Avaliacao}, ainda indexado por turma) gravar a nota, e usa o peso e a
+ * nota máxima de cada {@link AvaliacaoDiario} para calcular a média ponderada do aluno (RF32), em
+ * vez da média aritmética simples usada antes da migração.
+ *
+ * <p>A frequência (RF27/RF46) continua operando sobre a turma via {@code FrequenciaService} —
+ * propositalmente não foi misturada nesta mudança, que trata só do lançamento de notas.
+ */
 public class AvaliacaoService {
 
     // RN08 - frequência mínima para aprovação
@@ -38,9 +46,14 @@ public class AvaliacaoService {
     public static final double MEDIA_APROVACAO = 7.0;
     // RN10 - média mínima para recuperação (abaixo disso reprova por nota, RN11)
     public static final double MEDIA_RECUPERACAO = 4.0;
+    // Escala para a qual toda nota é normalizada antes de entrar na média ponderada (RF48),
+    // já que cada avaliação pode ter uma nota máxima diferente de 10.
+    private static final double ESCALA_MEDIA = 10.0;
 
     private final AvaliacaoRepository repository;
     private final TurmaService turmaService;
+    private final DiarioService diarioService;
+    private final AvaliacaoDiarioService avaliacaoDiarioService;
     private final FrequenciaService frequenciaService;
     private List<Avaliacao> avaliacoes;
 
@@ -48,8 +61,12 @@ public class AvaliacaoService {
      * Construtor sem frequência por registros. A frequência usada na situação final é a que for
      * informada via {@link #registrarFrequencia(String, String, double)}.
      */
-    public AvaliacaoService(AvaliacaoRepository repository, TurmaService turmaService) {
-        this(repository, turmaService, null);
+    public AvaliacaoService(
+            AvaliacaoRepository repository,
+            TurmaService turmaService,
+            DiarioService diarioService,
+            AvaliacaoDiarioService avaliacaoDiarioService) {
+        this(repository, turmaService, diarioService, avaliacaoDiarioService, null);
     }
 
     /**
@@ -66,39 +83,124 @@ public class AvaliacaoService {
     public AvaliacaoService(
             AvaliacaoRepository repository,
             TurmaService turmaService,
+            DiarioService diarioService,
+            AvaliacaoDiarioService avaliacaoDiarioService,
             FrequenciaService frequenciaService) {
         this.repository = repository;
         this.turmaService = turmaService;
+        this.diarioService = diarioService;
+        this.avaliacaoDiarioService = avaliacaoDiarioService;
         this.frequenciaService = frequenciaService;
         this.avaliacoes = repository.carregarTodos();
     }
 
-    // TODO: Refatorar... Este serviço futuramente operará sobre o codigoDiario (execução da oferta)
-    // ao invés do codigoTurma.
-    // RF31 - Professor lança uma nota para um aluno de uma turma (ou diário)
-    public void lancarNota(String codigoTurma, String matriculaAluno, double nota) {
-        Avaliacao avaliacao = obterOuCriarAvaliacao(codigoTurma, matriculaAluno);
-        avaliacao.adicionarNota(nota);
+    /**
+     * RF48 (substitui o antigo RF31 por turma): o professor lança a nota de um aluno em uma
+     * avaliação específica de um diário (cadastrada via RF47). A turma e o aluno matriculado são
+     * resolvidos a partir da própria avaliação (avaliação → diário → turma), e a nota é validada
+     * contra a nota máxima definida naquela avaliação (RN07), não mais um teto fixo de 10.
+     */
+    public void lancarNota(String codigoAvaliacao, String matriculaAluno, double nota) {
+        AvaliacaoDiario avaliacaoDiario = exigirAvaliacaoDiario(codigoAvaliacao);
+        Turma turma = exigirTurmaDaAvaliacao(avaliacaoDiario);
+
+        Avaliacao boletim = obterOuCriarAvaliacao(turma.getCodigo(), matriculaAluno);
+        boletim.lancarNotaAvaliacao(codigoAvaliacao, nota, avaliacaoDiario.getNotaMaxima());
         repository.salvarTodos(avaliacoes);
     }
 
-    // RF34 - Professor edita uma nota de um aluno de uma turma
-    public void alterarNota(
-            String codigoTurma, String matriculaAluno, int indiceNota, double novaNota) {
-        Turma turma = turmaService.buscarPorCodigo(codigoTurma);
-        if (turma == null) {
-            throw new IllegalArgumentException("Turma não encontrada: " + codigoTurma);
-        }
+    /**
+     * RF34/RF48: o professor edita a nota já lançada de um aluno em uma avaliação específica de um
+     * diário, enquanto a turma/período letivo permitirem.
+     */
+    public void alterarNota(String codigoAvaliacao, String matriculaAluno, double novaNota) {
+        AvaliacaoDiario avaliacaoDiario = exigirAvaliacaoDiario(codigoAvaliacao);
+        Turma turma = exigirTurmaDaAvaliacao(avaliacaoDiario);
+
         if (turma.isFechada()) {
             throw new IllegalStateException("Não é possível alterar notas de uma turma fechada.");
         }
         if (turma.getPeriodoLetivo().getStatus() == StatusPeriodoLetivo.ENCERRADO) {
             throw new IllegalStateException("Não é possível alterar notas de uma turma encerrada.");
         }
+        if (!turma.alunoJaMatriculado(matriculaAluno)) {
+            throw new IllegalArgumentException(
+                    "Aluno "
+                            + matriculaAluno
+                            + " não está matriculado na turma "
+                            + turma.getCodigo()
+                            + ".");
+        }
 
-        Avaliacao avaliacao = exigirAvaliacao(codigoTurma, matriculaAluno);
-        avaliacao.alterarNota(indiceNota, novaNota);
+        Avaliacao boletim = exigirAvaliacao(turma.getCodigo(), matriculaAluno);
+        boletim.alterarNotaAvaliacao(codigoAvaliacao, novaNota, avaliacaoDiario.getNotaMaxima());
         repository.salvarTodos(avaliacoes);
+    }
+
+    /**
+     * RF48: lista as avaliações cadastradas em um diário junto com a nota do aluno em cada uma (ou
+     * {@code null} quando ainda não lançada). Usado pelo CLI para exibir as opções de
+     * lançamento/alteração e o acompanhamento do aluno.
+     */
+    public List<NotaAvaliacaoDTO> listarNotasDoAlunoNoDiario(
+            String codigoDiario, String matriculaAluno) {
+        Diario diario = diarioService.buscarPorCodigo(codigoDiario);
+        if (diario == null) {
+            throw new IllegalArgumentException("Diário não encontrado: " + codigoDiario);
+        }
+
+        Map<String, Double> notasLancadas =
+                notasLancadasDoAluno(diario.getCodigoTurma(), matriculaAluno);
+
+        return avaliacaoDiarioService.listarPorDiario(codigoDiario).stream()
+                .map(
+                        av ->
+                                new NotaAvaliacaoDTO(
+                                        av.getCodigo(),
+                                        av.getDescricao(),
+                                        av.getEtapa(),
+                                        av.getPeso(),
+                                        av.getNotaMaxima(),
+                                        notasLancadas.get(av.getCodigo())))
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * RF48: mesma ideia de {@link #listarNotasDoAlunoNoDiario}, mas somando todos os diários da
+     * turma.
+     */
+    public List<NotaAvaliacaoDTO> listarNotasDoAlunoNaTurma(
+            String codigoTurma, String matriculaAluno) {
+        List<NotaAvaliacaoDTO> resultado = new ArrayList<>();
+        for (Diario diario : diarioService.listarDiariosPorTurma(codigoTurma)) {
+            resultado.addAll(listarNotasDoAlunoNoDiario(diario.getCodigo(), matriculaAluno));
+        }
+        return resultado;
+    }
+
+    private Map<String, Double> notasLancadasDoAluno(String codigoTurma, String matriculaAluno) {
+        Avaliacao boletim = buscarAvaliacao(codigoTurma, matriculaAluno);
+        return boletim != null ? boletim.getNotasPorAvaliacao() : Map.of();
+    }
+
+    private AvaliacaoDiario exigirAvaliacaoDiario(String codigoAvaliacao) {
+        if (codigoAvaliacao == null || codigoAvaliacao.isBlank()) {
+            throw new IllegalArgumentException("Código da avaliação não pode ser vazio.");
+        }
+        AvaliacaoDiario avaliacaoDiario = avaliacaoDiarioService.buscarPorCodigo(codigoAvaliacao);
+        if (avaliacaoDiario == null) {
+            throw new IllegalArgumentException("Avaliação não encontrada: " + codigoAvaliacao);
+        }
+        return avaliacaoDiario;
+    }
+
+    private Turma exigirTurmaDaAvaliacao(AvaliacaoDiario avaliacaoDiario) {
+        Diario diario = diarioService.buscarPorCodigo(avaliacaoDiario.getCodigoDiario());
+        if (diario == null || diario.getTurmaAssociada() == null) {
+            throw new IllegalArgumentException(
+                    "Diário da avaliação " + avaliacaoDiario.getCodigo() + " não encontrado.");
+        }
+        return diario.getTurmaAssociada();
     }
 
     /**
@@ -134,9 +236,31 @@ public class AvaliacaoService {
         return avaliacao.getFrequencia();
     }
 
-    // RF32 - Média final do aluno (média aritmética das notas lançadas)
+    // RF32 - Média final do aluno, agora ponderada pelos pesos das avaliações lançadas (RF48)
     public double calcularMedia(String codigoTurma, String matriculaAluno) {
-        return exigirAvaliacao(codigoTurma, matriculaAluno).calcularMedia();
+        return calcularMediaPonderada(exigirAvaliacao(codigoTurma, matriculaAluno));
+    }
+
+    /**
+     * RF32/RF48: média ponderada das notas lançadas. Cada nota é normalizada para a escala 0-10
+     * (nota / notaMaxima * 10) e pesada pelo peso definido na respectiva {@link AvaliacaoDiario}.
+     * Avaliações cuja definição não é mais encontrada (ex.: removida depois de lançada a nota) são
+     * ignoradas na conta, para não travar o cálculo.
+     */
+    private double calcularMediaPonderada(Avaliacao boletim) {
+        Map<String, Double> notas = boletim.getNotasPorAvaliacao();
+        double somaPonderada = 0.0;
+        double somaPesos = 0.0;
+        for (Map.Entry<String, Double> entry : notas.entrySet()) {
+            AvaliacaoDiario definicao = avaliacaoDiarioService.buscarPorCodigo(entry.getKey());
+            if (definicao == null || definicao.getNotaMaxima() <= 0) {
+                continue;
+            }
+            double notaNormalizada = (entry.getValue() / definicao.getNotaMaxima()) * ESCALA_MEDIA;
+            somaPonderada += notaNormalizada * definicao.getPeso();
+            somaPesos += definicao.getPeso();
+        }
+        return somaPesos == 0.0 ? 0.0 : somaPonderada / somaPesos;
     }
 
     // RF33 - Define a situação final a partir da média e da frequência (RN08-RN12)
@@ -161,7 +285,7 @@ public class AvaliacaoService {
         // relatório futuro passar a ler avaliacao.getFrequencia() diretamente sem recalcular.
         avaliacao.setFrequencia(frequencia);
 
-        SituacaoFinal situacao = calcularSituacao(avaliacao.calcularMedia(), frequencia);
+        SituacaoFinal situacao = calcularSituacao(calcularMediaPonderada(avaliacao), frequencia);
         avaliacao.setSituacao(situacao);
         repository.salvarTodos(avaliacoes);
         return situacao;
@@ -265,7 +389,8 @@ public class AvaliacaoService {
                 // futuras que o tornariam desatualizado.
                 double frequencia = frequenciaVigente(avaliacao);
                 avaliacao.setFrequencia(frequencia);
-                avaliacao.setSituacao(calcularSituacao(avaliacao.calcularMedia(), frequencia));
+                avaliacao.setSituacao(
+                        calcularSituacao(calcularMediaPonderada(avaliacao), frequencia));
                 avaliacao.fechar();
             }
         }
@@ -317,7 +442,7 @@ public class AvaliacaoService {
                 turma.getDisciplina().getNome(),
                 turma.getCodigo(),
                 avaliacao.getNotas(),
-                avaliacao.calcularMedia(),
+                calcularMediaPonderada(avaliacao),
                 frequencia,
                 avaliacao.getSituacao());
     }
@@ -364,7 +489,7 @@ public class AvaliacaoService {
         return new ItemRelatorioTurma(
                 avaliacao.getMatriculaAluno(),
                 avaliacao.getNotas(),
-                avaliacao.calcularMedia(),
+                calcularMediaPonderada(avaliacao),
                 frequencia,
                 avaliacao.getSituacao());
     }

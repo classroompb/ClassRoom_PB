@@ -2,25 +2,33 @@ package org.example.classroompb.model;
 
 import java.io.Serializable;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
- * Avaliação de um aluno em uma turma (Release 3 / RF31+). Guarda as notas lançadas, a frequência e
- * a situação final.
+ * Boletim de um aluno em uma turma (Release 3 / RF31+). Guarda as notas lançadas, a frequência e a
+ * situação final.
  *
- * <p>Regras aplicáveis: RN07 (nota 0..10), RN08 (frequência mínima 75%), RN09/RN10/RN11 (faixas de
- * média) e RN12 (falta prevalece sobre a nota). O cálculo da média e da situação final é feito no
- * serviço (task D2).
+ * <p>RF48: a partir da migração para lançamento por avaliação, as notas não são mais uma lista
+ * solta — cada nota fica associada ao código da {@link AvaliacaoDiario} (a prova/trabalho do
+ * diário) que a originou, em {@link #notasPorAvaliacao}. Isso permite que o professor lance no
+ * máximo uma nota por avaliação e que o serviço calcule a média ponderada pelos pesos das
+ * avaliações (RF32), em vez de uma média aritmética simples.
+ *
+ * <p>Regras aplicáveis: RN07 (nota entre 0 e a nota máxima da avaliação), RN08 (frequência mínima
+ * 75%), RN09/RN10/RN11 (faixas de média) e RN12 (falta prevalece sobre a nota). O cálculo da média
+ * ponderada e da situação final é feito no serviço.
  */
 public class Avaliacao implements Serializable {
 
-    private static final long serialVersionUID = 1L;
+    private static final long serialVersionUID = 2L;
 
     private String matriculaAluno;
     // TODO: Refatorar este atributo de codigoTurma para codigoDiario para apontar para a execução
     // da oferta (Diario).
     private String codigoTurma;
-    private List<Double> notas;
+    private Map<String, Double> notasPorAvaliacao;
     private double frequencia; // percentual de presença, 0..100
     private SituacaoFinal situacao;
     private boolean fechada; // após fechada, não permite lançar/editar notas (task L2)
@@ -28,7 +36,7 @@ public class Avaliacao implements Serializable {
     public Avaliacao(String matriculaAluno, String codigoTurma) {
         this.matriculaAluno = matriculaAluno;
         this.codigoTurma = codigoTurma;
-        this.notas = new ArrayList<>();
+        this.notasPorAvaliacao = new LinkedHashMap<>();
         this.frequencia = 0.0;
         this.situacao = SituacaoFinal.EM_ANDAMENTO;
         this.fechada = false;
@@ -43,8 +51,14 @@ public class Avaliacao implements Serializable {
         return codigoTurma;
     }
 
+    /** Notas lançadas, na ordem em que foram registradas. Não indica a qual avaliação pertencem. */
     public List<Double> getNotas() {
-        return new ArrayList<>(notas);
+        return new ArrayList<>(notasPorAvaliacao.values());
+    }
+
+    /** RF48: notas lançadas, indexadas pelo código da {@link AvaliacaoDiario} de origem. */
+    public Map<String, Double> getNotasPorAvaliacao() {
+        return new LinkedHashMap<>(notasPorAvaliacao);
     }
 
     public double getFrequencia() {
@@ -79,45 +93,70 @@ public class Avaliacao implements Serializable {
     }
 
     /**
-     * Lança uma nota validando RN07 (0 a 10). Bloqueia se a avaliação já estiver fechada — base
-     * para a task L2 (edição antes do fechamento).
+     * RF48: lança a nota do aluno para uma avaliação específica do diário (identificada por {@code
+     * codigoAvaliacao}). Valida RN07 (0 a {@code notaMaxima}, que vem da própria {@link
+     * AvaliacaoDiario}) e bloqueia se o boletim já estiver fechado. Só pode haver uma nota por
+     * avaliação — para corrigir um valor já lançado, use {@link #alterarNotaAvaliacao(String,
+     * double, double)}.
      */
-    public void adicionarNota(double nota) {
+    public void lancarNotaAvaliacao(String codigoAvaliacao, double nota, double notaMaxima) {
         if (fechada) {
             throw new IllegalArgumentException(
                     "Avaliação fechada — não é possível lançar/editar notas.");
         }
-        if (nota < 0 || nota > 10) {
-            throw new IllegalArgumentException("Nota deve estar entre 0 e 10. (RN07)");
+        if (codigoAvaliacao == null || codigoAvaliacao.isBlank()) {
+            throw new IllegalArgumentException("Código da avaliação não pode ser vazio.");
         }
-        notas.add(nota);
+        if (nota < 0 || nota > notaMaxima) {
+            throw new IllegalArgumentException(
+                    "Nota deve estar entre 0 e " + notaMaxima + ". (RN07)");
+        }
+        if (notasPorAvaliacao.containsKey(codigoAvaliacao)) {
+            throw new IllegalArgumentException(
+                    "Já existe nota lançada para esta avaliação. Use a opção de alterar nota.");
+        }
+        notasPorAvaliacao.put(codigoAvaliacao, nota);
     }
 
-    /** Altera uma nota específica no índice informado, validando RN07 e o fechamento. */
-    public void alterarNota(int index, double novaNota) {
+    /**
+     * RF48/RF34: altera a nota já lançada para uma avaliação específica do diário, validando RN07 e
+     * o fechamento.
+     */
+    public void alterarNotaAvaliacao(String codigoAvaliacao, double novaNota, double notaMaxima) {
         if (fechada) {
             throw new IllegalArgumentException(
                     "Avaliação fechada — não é possível lançar/editar notas.");
         }
-        if (novaNota < 0 || novaNota > 10) {
-            throw new IllegalArgumentException("Nota deve estar entre 0 e 10. (RN07)");
+        if (!notasPorAvaliacao.containsKey(codigoAvaliacao)) {
+            throw new IllegalArgumentException(
+                    "Nenhuma nota lançada para esta avaliação. Use a opção de lançar nota.");
         }
-        if (index < 0 || index >= notas.size()) {
-            throw new IllegalArgumentException("Índice de nota inválido.");
+        if (novaNota < 0 || novaNota > notaMaxima) {
+            throw new IllegalArgumentException(
+                    "Nota deve estar entre 0 e " + notaMaxima + ". (RN07)");
         }
-        notas.set(index, novaNota);
+        notasPorAvaliacao.put(codigoAvaliacao, novaNota);
     }
 
-    /** Média aritmética simples das notas lançadas. Retorna 0 se não houver notas. */
+    /** Diz se já há uma nota lançada para a avaliação informada. */
+    public boolean possuiNotaPara(String codigoAvaliacao) {
+        return notasPorAvaliacao.containsKey(codigoAvaliacao);
+    }
+
+    /**
+     * Média aritmética simples das notas lançadas, sem considerar peso. Serve de fallback quando
+     * não há informação de peso disponível; a média oficial do RF32 (ponderada pelos pesos das
+     * avaliações do diário) é calculada em {@code AvaliacaoService}.
+     */
     public double calcularMedia() {
-        if (notas.isEmpty()) {
+        if (notasPorAvaliacao.isEmpty()) {
             return 0.0;
         }
         double soma = 0.0;
-        for (double n : notas) {
+        for (double n : notasPorAvaliacao.values()) {
             soma += n;
         }
-        return soma / notas.size();
+        return soma / notasPorAvaliacao.size();
     }
 
     @Override
@@ -129,8 +168,8 @@ public class Avaliacao implements Serializable {
                 + ", turma='"
                 + codigoTurma
                 + '\''
-                + ", notas="
-                + notas
+                + ", notasPorAvaliacao="
+                + notasPorAvaliacao
                 + ", frequencia="
                 + frequencia
                 + "%"
