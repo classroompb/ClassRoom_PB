@@ -71,12 +71,19 @@ public class CLI {
         this.turmaService.setDiarioService(diarioService);
         this.frequenciaService =
                 new FrequenciaService(new FrequenciaRepository(), usuarioService, turmaService);
-        // O AvaliacaoService recebe o FrequenciaService para derivar a frequência dos
-        // registros do RF27 em vez de depender do percentual digitado à mão (RN08/RN12).
-        this.avaliacaoService =
-                new AvaliacaoService(new AvaliacaoRepository(), turmaService, frequenciaService);
         this.avaliacaoDiarioService =
                 new AvaliacaoDiarioService(new AvaliacaoDiarioRepository(), diarioService);
+        // O AvaliacaoService recebe o FrequenciaService para derivar a frequência dos
+        // registros do RF27 em vez de depender do percentual digitado à mão (RN08/RN12), e os
+        // serviços de diário para o histórico (RF37) consolidar por turma as notas lançadas por
+        // avaliação dentro dos diários (RF48).
+        this.avaliacaoService =
+                new AvaliacaoService(
+                        new AvaliacaoRepository(),
+                        turmaService,
+                        frequenciaService,
+                        diarioService,
+                        avaliacaoDiarioService);
         this.scanner = new Scanner(System.in);
     }
 

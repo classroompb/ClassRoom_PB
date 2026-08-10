@@ -11,6 +11,8 @@ import org.example.classroompb.dto.ReprovacaoDisciplinaDTO;
 import org.example.classroompb.exception.AcessoNegadoException;
 import org.example.classroompb.model.Aluno;
 import org.example.classroompb.model.Avaliacao;
+import org.example.classroompb.model.AvaliacaoDiario;
+import org.example.classroompb.model.Diario;
 import org.example.classroompb.model.Disciplina;
 import org.example.classroompb.model.HistoricoAlunoCurso;
 import org.example.classroompb.model.ItemHistoricoAcademico;
@@ -35,6 +37,8 @@ public class AvaliacaoService {
     private final AvaliacaoRepository repository;
     private final TurmaService turmaService;
     private final FrequenciaService frequenciaService;
+    private final DiarioService diarioService;
+    private final AvaliacaoDiarioService avaliacaoDiarioService;
     private List<Avaliacao> avaliacoes;
 
     /**
@@ -54,9 +58,29 @@ public class AvaliacaoService {
             AvaliacaoRepository repository,
             TurmaService turmaService,
             FrequenciaService frequenciaService) {
+        this(repository, turmaService, frequenciaService, null, null);
+    }
+
+    /**
+     * RF37 (task 2763) integrado à Release 4. Depois que a nota passou a ser lançada por avaliação
+     * dentro do diário (RF47/RF48), o boletim por turma deixou de ser a única origem de nota. Com
+     * estes dois serviços o histórico consegue consolidar, por turma, as notas espalhadas pelos
+     * diários daquela turma.
+     *
+     * <p>Os dois são opcionais: quando vêm nulos o histórico funciona exatamente como na Release 3,
+     * lendo só o boletim. É assim que o CLI monta o serviço.
+     */
+    public AvaliacaoService(
+            AvaliacaoRepository repository,
+            TurmaService turmaService,
+            FrequenciaService frequenciaService,
+            DiarioService diarioService,
+            AvaliacaoDiarioService avaliacaoDiarioService) {
         this.repository = repository;
         this.turmaService = turmaService;
         this.frequenciaService = frequenciaService;
+        this.diarioService = diarioService;
+        this.avaliacaoDiarioService = avaliacaoDiarioService;
         this.avaliacoes = repository.carregarTodos();
     }
 
@@ -111,6 +135,17 @@ public class AvaliacaoService {
             return frequenciaService.calcularPercentualFrequencia(turma, aluno);
         }
         return avaliacao.getFrequencia();
+    }
+
+    /**
+     * Frequência do aluno numa turma quando não existe boletim (caso do aluno cuja nota só foi
+     * lançada pelo diário). Sem registros de presença lançados, devolve 0.
+     */
+    private double frequenciaDaTurma(String codigoTurma, String matriculaAluno) {
+        if (frequenciaService != null && frequenciaService.temRegistros(codigoTurma, matriculaAluno)) {
+            return frequenciaService.calcularPercentualFrequencia(codigoTurma, matriculaAluno);
+        }
+        return 0.0;
     }
 
     // RF32 - Média final do aluno (média aritmética das notas lançadas)
@@ -256,15 +291,33 @@ public class AvaliacaoService {
      *
      * <p>Turmas em que o aluno está matriculado mas ainda não possuem avaliação lançada (nenhuma
      * nota/frequência registrada) não entram no histórico, pois ainda não há o que reportar.
+     *
+     * <p>RF37 na Release 4 (task 2763): a unidade do histórico continua sendo a <b>turma</b>, mesmo
+     * depois de nota e frequência terem migrado para o diário. Como uma turma pode ter vários
+     * diários (RF45) e a nota agora é lançada por avaliação dentro do diário (RF48), aqui as notas
+     * dos diários da turma são consolidadas em uma única linha por turma. O aluno vê "cursei
+     * Programação I em 2026.1 e o resultado foi X", não uma linha por diário.
      */
     public List<ItemHistoricoAcademico> consultarHistoricoAcademico(String matriculaAluno) {
         if (matriculaAluno == null || matriculaAluno.isBlank()) {
             throw new IllegalArgumentException("Matrícula do aluno não pode ser vazia.");
         }
 
-        return avaliacoes.stream()
-                .filter(a -> a.getMatriculaAluno().equalsIgnoreCase(matriculaAluno))
-                .map(this::montarItemHistorico)
+        // Uma entrada por turma. O boletim (Release 3) e os diários (Release 4) podem apontar para
+        // a mesma turma, então o LinkedHashMap serve de deduplicador preservando a ordem de entrada.
+        Map<String, Avaliacao> turmasDoAluno = new LinkedHashMap<>();
+
+        for (Avaliacao a : avaliacoes) {
+            if (a.getMatriculaAluno().equalsIgnoreCase(matriculaAluno)) {
+                turmasDoAluno.put(a.getCodigoTurma().toUpperCase(), a);
+            }
+        }
+        for (String codigoTurma : turmasComNotaEmDiario(matriculaAluno)) {
+            turmasDoAluno.putIfAbsent(codigoTurma.toUpperCase(), null);
+        }
+
+        return turmasDoAluno.entrySet().stream()
+                .map(e -> montarItemHistorico(e.getKey(), matriculaAluno, e.getValue()))
                 .filter(item -> item != null)
                 .sorted(
                         Comparator.comparing(ItemHistoricoAcademico::periodoLetivo)
@@ -272,25 +325,104 @@ public class AvaliacaoService {
                 .collect(Collectors.toList());
     }
 
-    private ItemHistoricoAcademico montarItemHistorico(Avaliacao avaliacao) {
-        Turma turma = turmaService.buscarPorCodigo(avaliacao.getCodigoTurma());
+    /**
+     * Turmas em que o aluno tem pelo menos uma nota lançada em alguma avaliação de algum diário
+     * (RF48). Vazio quando o serviço roda sem os serviços de diário (comportamento da Release 3).
+     */
+    private List<String> turmasComNotaEmDiario(String matriculaAluno) {
+        if (diarioService == null || avaliacaoDiarioService == null) {
+            return List.of();
+        }
+        return diarioService.listarTodos().stream()
+                .filter(d -> d.getCodigoTurma() != null)
+                .filter(
+                        d ->
+                                avaliacaoDiarioService.listarPorDiario(d.getCodigo()).stream()
+                                        .anyMatch(av -> av.getNotaAluno(matriculaAluno) != null))
+                .map(Diario::getCodigoTurma)
+                .distinct()
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * Notas que o aluno tem nas avaliações de todos os diários de uma turma, já achatadas numa
+     * lista só. É aqui que "vários diários" vira "um resultado de turma".
+     */
+    private List<AvaliacaoDiario> avaliacoesComNotaNaTurma(
+            String codigoTurma, String matriculaAluno) {
+        if (diarioService == null || avaliacaoDiarioService == null) {
+            return List.of();
+        }
+        return diarioService.listarDiariosPorTurma(codigoTurma).stream()
+                .flatMap(d -> avaliacaoDiarioService.listarPorDiario(d.getCodigo()).stream())
+                .filter(av -> av.getNotaAluno(matriculaAluno) != null)
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * Média ponderada pelo peso de cada avaliação (RF47 garante peso maior que zero). Quando todos
+     * os pesos são iguais o resultado é a média aritmética, que é como a Release 3 calculava.
+     */
+    private double mediaPonderada(List<AvaliacaoDiario> avaliacoesDoAluno, String matriculaAluno) {
+        double somaPesos =
+                avaliacoesDoAluno.stream().mapToDouble(AvaliacaoDiario::getPeso).sum();
+        if (somaPesos <= 0) {
+            return 0.0;
+        }
+        double somaPonderada =
+                avaliacoesDoAluno.stream()
+                        .mapToDouble(av -> av.getNotaAluno(matriculaAluno) * av.getPeso())
+                        .sum();
+        return somaPonderada / somaPesos;
+    }
+
+    private ItemHistoricoAcademico montarItemHistorico(
+            String codigoTurma, String matriculaAluno, Avaliacao boletim) {
+        Turma turma = turmaService.buscarPorCodigo(codigoTurma);
         if (turma == null) {
             // Turma pode ter sido removida; não há como reportar disciplina/período. (RN de
             // consistência — não deve ocorrer em operação normal.)
             return null;
         }
 
-        double frequencia = frequenciaVigente(avaliacao);
+        List<AvaliacaoDiario> doDiario = avaliacoesComNotaNaTurma(codigoTurma, matriculaAluno);
+
+        List<Double> notas;
+        double media;
+        if (!doDiario.isEmpty()) {
+            notas =
+                    doDiario.stream()
+                            .map(av -> av.getNotaAluno(matriculaAluno))
+                            .collect(Collectors.toList());
+            media = mediaPonderada(doDiario, matriculaAluno);
+        } else if (boletim != null) {
+            notas = boletim.getNotas();
+            media = boletim.calcularMedia();
+        } else {
+            return null;
+        }
+
+        double frequencia =
+                boletim != null
+                        ? frequenciaVigente(boletim)
+                        : frequenciaDaTurma(codigoTurma, matriculaAluno);
+
+        // A situação gravada no boletim manda, porque ela foi consolidada no fechamento da turma
+        // (RF36). Sem boletim, aplica-se a mesma regra pura de RN08 a RN12 sobre o consolidado.
+        SituacaoFinal situacao =
+                (boletim != null && boletim.getSituacao() != null)
+                        ? boletim.getSituacao()
+                        : calcularSituacao(media, frequencia);
 
         return new ItemHistoricoAcademico(
                 turma.getPeriodoLetivo().getIdentificador(),
                 turma.getDisciplina().getCodigo(),
                 turma.getDisciplina().getNome(),
                 turma.getCodigo(),
-                avaliacao.getNotas(),
-                avaliacao.calcularMedia(),
+                notas,
+                media,
                 frequencia,
-                avaliacao.getSituacao());
+                situacao);
     }
 
     /**
