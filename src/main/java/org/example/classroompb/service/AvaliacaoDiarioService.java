@@ -165,6 +165,80 @@ public class AvaliacaoDiarioService {
         return !listarPorDiario(codigoDiario).isEmpty();
     }
 
+    /**
+     * RF48: Lançamento de notas por avaliação dentro do diário.
+     *
+     * <p>Aplica cláusulas de guarda (Fail-Fast):
+     * a) Nota entre 0.0 e 10.0;
+     * b) Diário deve estar ativo (não encerrado/fechado);
+     * c) Aluno deve pertencer à turma vinculada ao diário (quando houver alunos matriculados).
+     */
+    public AvaliacaoDiario lancarNota(
+            String codigoDiario, String matriculaAluno, int etapaAvaliacao, double nota) {
+
+        // a) Valide se a nota está entre 0.0 e 10.0
+        if (nota < 0.0 || nota > 10.0) {
+            throw new IllegalArgumentException("Nota deve estar entre 0.0 e 10.0.");
+        }
+
+        if (codigoDiario == null || codigoDiario.isBlank()) {
+            throw new IllegalArgumentException("Código do diário não pode ser vazio.");
+        }
+
+        if (matriculaAluno == null || matriculaAluno.isBlank()) {
+            throw new IllegalArgumentException("Matrícula do aluno não pode ser vazia.");
+        }
+
+        if (etapaAvaliacao <= 0) {
+            throw new IllegalArgumentException("Etapa deve ser maior que zero.");
+        }
+
+        // b) Valide se o Diário já está fechado (não deve ser possível lançar nota em diário encerrado)
+        Diario diario = diarioService.buscarPorCodigo(codigoDiario);
+        if (diario == null) {
+            throw new IllegalArgumentException("Diário não encontrado: " + codigoDiario);
+        }
+        if (diario.getSituacao() == SituacaoDiario.ENCERRADO || diario.getSituacao() != SituacaoDiario.ATIVO) {
+            throw new IllegalArgumentException(
+                    "Diário " + codigoDiario + " está fechado/encerrado. Não é possível lançar nota.");
+        }
+
+        // c) Valide se o aluno pertence à Turma vinculada a este Diário
+        if (diario.getTurmaAssociada() != null && !diario.getTurmaAssociada().getAlunoMatriculados().isEmpty()) {
+            if (!diario.getTurmaAssociada().alunoJaMatriculado(matriculaAluno)) {
+                throw new IllegalArgumentException(
+                        "Aluno com matrícula " + matriculaAluno + " não pertence à turma vinculada a este diário.");
+            }
+        }
+
+        List<AvaliacaoDiario> avaliacoesEtapa = listarPorEtapa(codigoDiario, etapaAvaliacao);
+        AvaliacaoDiario avaliacao;
+        if (avaliacoesEtapa.isEmpty()) {
+            avaliacao = new AvaliacaoDiario(codigoDiario, "Avaliação Etapa " + etapaAvaliacao, etapaAvaliacao, 1.0, 10.0);
+            avaliacoes.add(avaliacao);
+        } else {
+            avaliacao = avaliacoesEtapa.get(0);
+        }
+
+        if (!avaliacao.notaValida(nota)) {
+            throw new IllegalArgumentException(
+                    "Nota " + nota + " excede a nota máxima de " + avaliacao.getNotaMaxima() + " da avaliação.");
+        }
+
+        avaliacao.lancarNota(matriculaAluno, nota);
+        repository.salvarTodos(avaliacoes);
+        return avaliacao;
+    }
+
+    /** RF48: Busca a nota lançada para um aluno em uma determinada etapa de um diário. */
+    public Double buscarNota(String codigoDiario, String matriculaAluno, int etapaAvaliacao) {
+        List<AvaliacaoDiario> avaliacoesEtapa = listarPorEtapa(codigoDiario, etapaAvaliacao);
+        if (avaliacoesEtapa.isEmpty()) {
+            return null;
+        }
+        return avaliacoesEtapa.get(0).getNotaAluno(matriculaAluno);
+    }
+
     private AvaliacaoDiario exigirAvaliacao(String codigoAvaliacao) {
         AvaliacaoDiario avaliacao = buscarPorCodigo(codigoAvaliacao);
         if (avaliacao == null) {

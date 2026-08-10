@@ -1,6 +1,8 @@
 package org.example.classroompb.model;
 
 import java.io.Serializable;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -20,6 +22,8 @@ public class AvaliacaoDiario implements Serializable {
     private int etapa;
     private double peso;
     private double notaMaxima;
+    private Map<String, Double> notasAlunos = new HashMap<>();
+    private Map<Integer, Double> notasPorEtapa = new HashMap<>();
 
     public AvaliacaoDiario(
             String codigo,
@@ -84,6 +88,51 @@ public class AvaliacaoDiario implements Serializable {
     /** Valida se uma nota cabe nesta avaliação. Usado pelo lançamento de notas (RF48). */
     public boolean notaValida(double nota) {
         return nota >= 0 && nota <= notaMaxima;
+    }
+
+    /** RF48: Lança uma nota para um aluno nesta avaliação. */
+    public void lancarNota(String matriculaAluno, double nota) {
+        if (!notaValida(nota)) {
+            throw new IllegalArgumentException(
+                    "Nota " + nota + " fora dos limites permitidos (0.0 a " + notaMaxima + ").");
+        }
+        if (matriculaAluno != null) {
+            notasAlunos.put(matriculaAluno, nota);
+        }
+        notasPorEtapa.put(this.etapa, nota);
+    }
+
+    /** RF48: Lança uma nota associada a uma etapa. */
+    public void lancarNotaEtapa(int etapa, double nota) {
+        if (!notaValida(nota)) {
+            throw new IllegalArgumentException(
+                    "Nota " + nota + " fora dos limites permitidos (0.0 a " + notaMaxima + ").");
+        }
+        notasPorEtapa.put(etapa, nota);
+    }
+
+    public Double getNotaAluno(String matriculaAluno) {
+        return notasAlunos.get(matriculaAluno);
+    }
+
+    public Double getNotaEtapa(int etapa) {
+        return notasPorEtapa.get(etapa);
+    }
+
+    public Double getNota(String matriculaAluno) {
+        return getNotaAluno(matriculaAluno);
+    }
+
+    public Map<String, Double> getNotasAlunos() {
+        return new HashMap<>(notasAlunos);
+    }
+
+    public Map<String, Double> getNotasPorAluno() {
+        return getNotasAlunos();
+    }
+
+    public Map<Integer, Double> getNotasPorEtapa() {
+        return new HashMap<>(notasPorEtapa);
     }
 
     @Override
