@@ -230,6 +230,62 @@ public class AvaliacaoDiarioService {
         return avaliacao;
     }
 
+    /**
+     * RF35: altera uma nota já lançada para um aluno, enquanto o diário estiver aberto.
+     *
+     * <p>Antes (RF34/RF35 originais): o professor alterava notas enquanto a turma não estivesse
+     * fechada. Depois (Release 4): a trava passa a ser o diário, não mais a turma. Reaproveita as
+     * mesmas cláusulas de guarda do RF47/RF48 — {@link #exigirDiarioEditavel(String)} e {@link
+     * #exigirProfessorResponsavel(Diario, String)} — porque "editável" significa a mesma coisa em
+     * todo o diário: {@link SituacaoDiario#ATIVO}.
+     */
+    public AvaliacaoDiario alterarNota(
+            String codigoDiario,
+            String matriculaProfessor,
+            String matriculaAluno,
+            int etapaAvaliacao,
+            double novaNota) {
+
+        if (novaNota < 0.0 || novaNota > 10.0) {
+            throw new IllegalArgumentException("Nota deve estar entre 0.0 e 10.0.");
+        }
+        if (matriculaAluno == null || matriculaAluno.isBlank()) {
+            throw new IllegalArgumentException("Matrícula do aluno não pode ser vazia.");
+        }
+        if (etapaAvaliacao <= 0) {
+            throw new IllegalArgumentException("Etapa deve ser maior que zero.");
+        }
+
+        Diario diario = exigirDiarioEditavel(codigoDiario);
+        exigirProfessorResponsavel(diario, matriculaProfessor);
+
+        List<AvaliacaoDiario> avaliacoesEtapa = listarPorEtapa(codigoDiario, etapaAvaliacao);
+        if (avaliacoesEtapa.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Não há avaliação lançada na etapa " + etapaAvaliacao + " deste diário.");
+        }
+        AvaliacaoDiario avaliacao = avaliacoesEtapa.get(0);
+
+        if (avaliacao.getNotaAluno(matriculaAluno) == null) {
+            throw new IllegalArgumentException(
+                    "Não há nota lançada para o aluno "
+                            + matriculaAluno
+                            + " nesta avaliação. Use o lançamento de nota (RF48) primeiro.");
+        }
+        if (!avaliacao.notaValida(novaNota)) {
+            throw new IllegalArgumentException(
+                    "Nota "
+                            + novaNota
+                            + " excede a nota máxima de "
+                            + avaliacao.getNotaMaxima()
+                            + " da avaliação.");
+        }
+
+        avaliacao.lancarNota(matriculaAluno, novaNota);
+        repository.salvarTodos(avaliacoes);
+        return avaliacao;
+    }
+
     /** RF48: Busca a nota lançada para um aluno em uma determinada etapa de um diário. */
     public Double buscarNota(String codigoDiario, String matriculaAluno, int etapaAvaliacao) {
         List<AvaliacaoDiario> avaliacoesEtapa = listarPorEtapa(codigoDiario, etapaAvaliacao);
