@@ -7,18 +7,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.List;
 import org.example.classroompb.model.Avaliacao;
+import org.example.classroompb.model.AvaliacaoDiario;
+import org.example.classroompb.model.Diario;
 import org.example.classroompb.model.Disciplina;
 import org.example.classroompb.model.ItemRelatorioTurma;
 import org.example.classroompb.model.PeriodoLetivo;
 import org.example.classroompb.model.SituacaoFinal;
 import org.example.classroompb.model.Turma;
 import org.example.classroompb.model.Usuario;
+import org.example.classroompb.repository.AvaliacaoDiarioRepository;
 import org.example.classroompb.repository.AvaliacaoRepository;
+import org.example.classroompb.repository.DiarioRepository;
 import org.example.classroompb.repository.DisciplinaRepository;
 import org.example.classroompb.repository.PeriodoLetivoRepository;
 import org.example.classroompb.repository.TurmaRepository;
 import org.example.classroompb.repository.UsuarioRepository;
+import org.example.classroompb.service.AvaliacaoDiarioService;
 import org.example.classroompb.service.AvaliacaoService;
+import org.example.classroompb.service.DiarioService;
 import org.example.classroompb.service.DisciplinaService;
 import org.example.classroompb.service.PeriodoLetivoService;
 import org.example.classroompb.service.TurmaService;
@@ -29,14 +35,21 @@ import org.junit.jupiter.api.Test;
 /**
  * RF38 — Professor deve emitir relatório da turma contendo alunos matriculados, notas, média,
  * frequência e situação final.
+ *
+ * <p>RF48: as notas usadas aqui são lançadas por avaliação do diário (peso 1.0, nota máxima 10.0
+ * neste teste), então a média ponderada resultante coincide com a média aritmética simples usada
+ * antes da migração.
  */
 class RF38RelatorioTurmaTest {
 
     private AvaliacaoService avaliacaoService;
     private TurmaService turmaService;
+    private DiarioService diarioService;
+    private AvaliacaoDiarioService avaliacaoDiarioService;
     private PeriodoLetivoService periodoLetivoService;
     private DisciplinaService disciplinaService;
     private UsuarioService usuarioService;
+    private int contadorAvaliacoes;
 
     static class AvaliacaoRepositorioFake extends AvaliacaoRepository {
         private final List<Avaliacao> lista = new ArrayList<>();
@@ -48,6 +61,36 @@ class RF38RelatorioTurmaTest {
 
         @Override
         public void salvarTodos(List<Avaliacao> avaliacoes) {
+            lista.clear();
+            lista.addAll(avaliacoes);
+        }
+    }
+
+    static class DiarioRepositorioFake extends DiarioRepository {
+        private final List<Diario> lista = new ArrayList<>();
+
+        @Override
+        public List<Diario> carregarTodos() {
+            return new ArrayList<>(lista);
+        }
+
+        @Override
+        public void salvarTodos(List<Diario> diarios) {
+            lista.clear();
+            lista.addAll(diarios);
+        }
+    }
+
+    static class AvaliacaoDiarioRepositorioFake extends AvaliacaoDiarioRepository {
+        private final List<AvaliacaoDiario> lista = new ArrayList<>();
+
+        @Override
+        public List<AvaliacaoDiario> carregarTodos() {
+            return new ArrayList<>(lista);
+        }
+
+        @Override
+        public void salvarTodos(List<AvaliacaoDiario> avaliacoes) {
             lista.clear();
             lista.addAll(avaliacoes);
         }
@@ -121,8 +164,18 @@ class RF38RelatorioTurmaTest {
 
         turmaService =
                 new TurmaService(new TurmaRepositorioFake(), usuarioService, disciplinaService);
+        diarioService =
+                new DiarioService(new DiarioRepositorioFake(), turmaService, usuarioService);
+        avaliacaoDiarioService =
+                new AvaliacaoDiarioService(new AvaliacaoDiarioRepositorioFake(), diarioService);
 
-        avaliacaoService = new AvaliacaoService(new AvaliacaoRepositorioFake(), turmaService);
+        avaliacaoService =
+                new AvaliacaoService(
+                        new AvaliacaoRepositorioFake(),
+                        turmaService,
+                        diarioService,
+                        avaliacaoDiarioService);
+        contadorAvaliacoes = 0;
 
         usuarioService.cadastrar("PROFESSOR", "Prof. Ana", "P001", "ana@example.com", "1234");
 
@@ -145,7 +198,18 @@ class RF38RelatorioTurmaTest {
 
         turmaService.solicitarMatricula(turma.getCodigo(), "A001");
 
+        diarioService.cadastrarDiario(
+                turma.getCodigo(), "Diário " + turma.getCodigo(), "P001", horario, "Sala A1", 60);
+
         return turma;
+    }
+
+    /** RF48: cadastra mais uma avaliação (peso 1.0, nota máxima 10.0) no diário da turma. */
+    private AvaliacaoDiario novaAvaliacao(Turma turma) {
+        Diario diario = diarioService.listarDiariosPorTurma(turma.getCodigo()).get(0);
+        contadorAvaliacoes++;
+        return avaliacaoDiarioService.cadastrarAvaliacao(
+                diario.getCodigo(), "P001", "Avaliação " + contadorAvaliacoes, 1, 1.0, 10.0);
     }
 
     @Test
@@ -163,9 +227,9 @@ class RF38RelatorioTurmaTest {
     void deveEmitirRelatorioComNotasMediaFrequenciaESituacao() {
         Turma turma = ofertarEMatricular("CC101", "2025.2", "08:00-10:00");
 
-        avaliacaoService.lancarNota(turma.getCodigo(), "A001", 8.0);
+        avaliacaoService.lancarNota(novaAvaliacao(turma).getCodigo(), "P001", "A001", 8.0);
 
-        avaliacaoService.lancarNota(turma.getCodigo(), "A001", 6.0);
+        avaliacaoService.lancarNota(novaAvaliacao(turma).getCodigo(), "P001", "A001", 6.0);
 
         avaliacaoService.registrarFrequencia(turma.getCodigo(), "A001", 90.0);
 
@@ -191,24 +255,17 @@ class RF38RelatorioTurmaTest {
 
         Turma turma1 = ofertarEMatricular("CC101", "2025.2", "08:00-10:00");
 
-        Turma turma2 =
-                turmaService.ofertarTurma(
-                        "CC102",
-                        "P001",
-                        periodoLetivoService.buscarPorIdentificador("2025.2"),
-                        5,
-                        "10:00-12:00",
-                        "Sala A2");
+        Turma turma2 = ofertarEMatricular("CC102", "2025.2", "10:00-12:00");
 
         turmaService.solicitarMatricula(turma2.getCodigo(), "A002");
 
-        avaliacaoService.lancarNota(turma1.getCodigo(), "A001", 8.0);
+        avaliacaoService.lancarNota(novaAvaliacao(turma1).getCodigo(), "P001", "A001", 8.0);
 
         avaliacaoService.registrarFrequencia(turma1.getCodigo(), "A001", 90.0);
 
         avaliacaoService.definirSituacaoFinal(turma1.getCodigo(), "A001");
 
-        avaliacaoService.lancarNota(turma2.getCodigo(), "A002", 10.0);
+        avaliacaoService.lancarNota(novaAvaliacao(turma2).getCodigo(), "P001", "A002", 10.0);
 
         avaliacaoService.registrarFrequencia(turma2.getCodigo(), "A002", 100.0);
 

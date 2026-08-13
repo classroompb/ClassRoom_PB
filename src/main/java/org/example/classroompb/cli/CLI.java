@@ -2,11 +2,11 @@ package org.example.classroompb.cli;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
-import java.util.InputMismatchException;
 import java.util.List;
 import java.util.Scanner;
 import java.util.function.Predicate;
 import org.example.classroompb.dto.AlunoMatriculadoDTO;
+import org.example.classroompb.dto.NotaAvaliacaoDTO;
 import org.example.classroompb.dto.OcupacaoVagasDTO;
 import org.example.classroompb.dto.RelatorioUsuariosDTO;
 import org.example.classroompb.dto.ReprovacaoDisciplinaDTO;
@@ -14,12 +14,13 @@ import org.example.classroompb.exception.AcessoNegadoException;
 import org.example.classroompb.exception.ChoqueDeHorarioException;
 import org.example.classroompb.model.Aluno;
 import org.example.classroompb.model.Avaliacao;
+import org.example.classroompb.model.AvaliacaoDiario;
 import org.example.classroompb.model.Curso;
+import org.example.classroompb.model.Diario;
 import org.example.classroompb.model.HistoricoAlunoCurso;
 import org.example.classroompb.model.ItemHistoricoAcademico;
 import org.example.classroompb.model.ItemListaEspera;
 import org.example.classroompb.model.ItemRelatorioTurma;
-import org.example.classroompb.model.Diario;
 import org.example.classroompb.model.PeriodoLetivo;
 import org.example.classroompb.model.RegistroFrequencia;
 import org.example.classroompb.model.SituacaoFinal;
@@ -54,8 +55,8 @@ public class CLI {
     private final TurmaService turmaService;
     private final DiarioService diarioService;
     private final FrequenciaService frequenciaService;
-    private final AvaliacaoService avaliacaoService;
     private final AvaliacaoDiarioService avaliacaoDiarioService;
+    private final AvaliacaoService avaliacaoService;
     private final Scanner scanner;
     private Usuario usuarioLogado;
 
@@ -70,13 +71,21 @@ public class CLI {
                 new DiarioService(new DiarioRepository(), turmaService, usuarioService);
         this.turmaService.setDiarioService(diarioService);
         this.frequenciaService =
-                new FrequenciaService(new FrequenciaRepository(), usuarioService, turmaService);
-        // O AvaliacaoService recebe o FrequenciaService para derivar a frequência dos
-        // registros do RF27 em vez de depender do percentual digitado à mão (RN08/RN12).
-        this.avaliacaoService =
-                new AvaliacaoService(new AvaliacaoRepository(), turmaService, frequenciaService);
+                new FrequenciaService(
+                        new FrequenciaRepository(), usuarioService, turmaService, diarioService);
+        // RF47: avaliações (provas/trabalhos) cadastradas pelo professor dentro do diário.
         this.avaliacaoDiarioService =
                 new AvaliacaoDiarioService(new AvaliacaoDiarioRepository(), diarioService);
+        // RF48: o AvaliacaoService agora lança notas por avaliação do diário (não mais soltas por
+        // turma) e recebe o FrequenciaService para derivar a frequência dos registros do RF27 em
+        // vez de depender do percentual digitado à mão (RN08/RN12).
+        this.avaliacaoService =
+                new AvaliacaoService(
+                        new AvaliacaoRepository(),
+                        turmaService,
+                        diarioService,
+                        avaliacaoDiarioService,
+                        frequenciaService);
         this.scanner = new Scanner(System.in);
     }
 
@@ -463,6 +472,12 @@ public class CLI {
             return;
         }
 
+        // RF47 - Professor cadastra uma avaliação (prova/trabalho) dentro de um diário
+        if (usuarioLogado.getTipo() == TipoUsuario.PROFESSOR && opcao.equals("8")) {
+            cadastrarAvaliacaoDiario();
+            return;
+        }
+
         System.out.println("Funcionalidade em desenvolvimento.");
     }
 
@@ -495,8 +510,12 @@ public class CLI {
 
     // RF27 - Professor registra presença/falta de um aluno de uma turma numa data
     private void registrarFrequencia() {
-        System.out.print("Código da turma: ");
-        String codigoTurma = scanner.nextLine().trim();
+        Diario diario = escolherDiarioDoProfessor();
+        if (diario == null) {
+            return;
+        }
+        String codigoDiario = diario.getCodigo();
+
         System.out.print("Matrícula do aluno: ");
         String matriculaAluno = scanner.nextLine().trim();
         System.out.print("Data da aula (AAAA-MM-DD): ");
@@ -525,13 +544,19 @@ public class CLI {
         try {
             RegistroFrequencia registro =
                     frequenciaService.registrarFrequencia(
-                            codigoTurma, matriculaAluno, data, presente);
+                            codigoDiario,
+                            usuarioLogado.getMatricula(),
+                            matriculaAluno,
+                            data,
+                            presente);
             System.out.println("Frequência registrada: " + registro);
             System.out.println(
-                    "Resumo deste aluno na turma -> presenças: "
-                            + frequenciaService.contarPresencas(codigoTurma, matriculaAluno)
+                    "Resumo deste aluno no diário -> presenças: "
+                            + frequenciaService.contarPresencas(codigoDiario, matriculaAluno)
                             + " | faltas: "
-                            + frequenciaService.contarFaltas(codigoTurma, matriculaAluno));
+                            + frequenciaService.contarFaltas(codigoDiario, matriculaAluno));
+        } catch (AcessoNegadoException e) {
+            System.out.println("Acesso negado: " + e.getMessage());
         } catch (IllegalArgumentException e) {
             System.out.println("Erro: " + e.getMessage());
         }
@@ -689,10 +714,7 @@ public class CLI {
         }
     }
 
-    /**
-     * RF44: Coordenador cadastra diários para uma turma.
-     * RF45: Múltiplos diários por turma.
-     */
+    /** RF44: Coordenador cadastra diários para uma turma. RF45: Múltiplos diários por turma. */
     private void cadastrarDiario() {
         System.out.println("(digite 0 em qualquer campo para cancelar)");
 
@@ -740,7 +762,8 @@ public class CLI {
 
         try {
             int cargaHoraria = Integer.parseInt(cargaHorariaStr);
-            String horarioNormalizado = horarioValido(horario) ? normalizarHorario(horario) : horario;
+            String horarioNormalizado =
+                    horarioValido(horario) ? normalizarHorario(horario) : horario;
 
             Diario diario =
                     diarioService.cadastrarDiario(
@@ -753,7 +776,9 @@ public class CLI {
 
             int totalDiarios = diarioService.listarDiariosPorTurma(codigoTurma).size();
             System.out.println(
-                    "Diário criado com sucesso (" + diario.getCodigo() + "). Esta turma possui agora "
+                    "Diário criado com sucesso ("
+                            + diario.getCodigo()
+                            + "). Esta turma possui agora "
                             + totalDiarios
                             + " diário(s).");
         } catch (NumberFormatException e) {
@@ -1215,106 +1240,105 @@ public class CLI {
         return String.format("%02d:%02d", hora, minuto);
     }
 
-    /**
-     * RF48 - O professor lança as notas dos alunos por avaliação dentro de um diário.
-     * Solicita via Scanner o código do diário, a matrícula do aluno, o número da avaliação (etapa) e o valor da nota.
-     * Trata InputMismatchException, NumberFormatException e exceções do Service com mensagens amigáveis.
-     */
-    private void lancarNotas() {
-        System.out.println("\n=== LANÇAMENTO DE NOTAS POR DIÁRIO (RF48) ===");
-
-        List<Diario> diarios = diarioService.listarDiariosPorProfessor(usuarioLogado.getMatricula());
-        if (diarios.isEmpty()) {
-            System.out.println("Você não é responsável por nenhum diário.");
+    /** RF47 - O professor cadastra uma avaliação (prova/trabalho) dentro de um diário. */
+    private void cadastrarAvaliacaoDiario() {
+        Diario diario = escolherDiarioDoProfessor();
+        if (diario == null) {
             return;
         }
 
-        System.out.println("Seus diários ativos:");
-        for (Diario d : diarios) {
-            System.out.println("   - Código: " + d.getCodigo() + " | Descrição: " + d.getDescricao() + " | Situação: " + d.getSituacao());
-        }
-
-        System.out.print("Código do diário: ");
-        String codigoDiario = scanner.nextLine().trim();
-        if (codigoDiario.isEmpty()) {
-            System.out.println("Erro: Código do diário não pode ser vazio.");
-            return;
-        }
-
-        System.out.print("Matrícula do aluno: ");
-        String matriculaAluno = scanner.nextLine().trim();
-        if (matriculaAluno.isEmpty()) {
-            System.out.println("Erro: Matrícula do aluno não pode ser vazia.");
-            return;
-        }
-
-        System.out.print("Número da avaliação (ex: 1 para primeira nota): ");
-        String etapaTexto = scanner.nextLine().trim();
-        int etapaAvaliacao;
-        try {
-            etapaAvaliacao = Integer.parseInt(etapaTexto);
-        } catch (NumberFormatException | InputMismatchException e) {
-            System.out.println("Erro: O número da avaliação deve ser um valor numérico inteiro (ex: 1).");
-            return;
-        }
-
-        System.out.print("Valor da nota (0.0 a 10.0): ");
-        String notaTexto = scanner.nextLine().trim();
-        double nota;
-        try {
-            nota = Double.parseDouble(notaTexto.replace(",", "."));
-        } catch (NumberFormatException | InputMismatchException e) {
-            System.out.println("Erro: O valor da nota deve ser um número decimal válido (ex: 8.5).");
-            return;
-        }
+        System.out.print("Descrição da avaliação (ex: Prova 1): ");
+        String descricao = scanner.nextLine().trim();
+        System.out.print("Etapa (ex: 1): ");
+        String entradaEtapa = scanner.nextLine().trim();
+        System.out.print("Peso (ex: 1.0): ");
+        String entradaPeso = scanner.nextLine().trim();
+        System.out.print("Nota máxima (ex: 10.0): ");
+        String entradaNotaMaxima = scanner.nextLine().trim();
 
         try {
-            avaliacaoDiarioService.lancarNota(codigoDiario, matriculaAluno, etapaAvaliacao, nota);
-            System.out.println("Sucesso: Nota " + nota + " lançada para o aluno (" + matriculaAluno 
-                    + ") na avaliação " + etapaAvaliacao + " do diário " + codigoDiario + ".");
-        } catch (IllegalArgumentException | AcessoNegadoException e) {
-            System.out.println("Erro ao lançar nota: " + e.getMessage());
-        } catch (Exception e) {
-            System.out.println("Erro inesperado: " + e.getMessage());
+            int etapa = Integer.parseInt(entradaEtapa);
+            double peso = Double.parseDouble(entradaPeso.replace(",", "."));
+            double notaMaxima = Double.parseDouble(entradaNotaMaxima.replace(",", "."));
+
+            AvaliacaoDiario avaliacao =
+                    avaliacaoDiarioService.cadastrarAvaliacao(
+                            diario.getCodigo(),
+                            usuarioLogado.getMatricula(),
+                            descricao,
+                            etapa,
+                            peso,
+                            notaMaxima);
+            System.out.println("Avaliação cadastrada com sucesso: " + avaliacao);
+        } catch (NumberFormatException e) {
+            System.out.println("Erro: etapa, peso e nota máxima devem ser números válidos.");
+        } catch (IllegalArgumentException e) {
+            System.out.println("Erro: " + e.getMessage());
         }
     }
 
-    /** RF34 - O professor altera uma nota específica de um aluno em uma turma. */
-    private void alterarNotas() {
-        List<Turma> turmas = turmaService.listarTurmasPorProfessor(usuarioLogado.getMatricula());
-        if (turmas.isEmpty()) {
-            System.out.println("Você não é responsável por nenhuma turma.");
+    /** RF48 - O professor lança a nota de cada aluno em uma avaliação específica do diário. */
+    private void lancarNotas() {
+        Diario diario = escolherDiarioDoProfessor();
+        if (diario == null) {
             return;
         }
-
-        System.out.println("\nSuas turmas:");
-        for (Turma t : turmas) {
-            System.out.println(
-                    "   "
-                            + t.getCodigo()
-                            + " - "
-                            + t.getDisciplina().getNome()
-                            + " ("
-                            + t.getTotalMatriculados()
-                            + " aluno(s))");
-        }
-
-        System.out.print("Código da turma: ");
-        String codigoTurma = scanner.nextLine().trim();
-
-        Turma turma = turmaService.buscarPorCodigo(codigoTurma);
-        if (turma == null) {
-            System.out.println("Erro: Turma não encontrada.");
-            return;
-        }
-        if (!ehProfessorDaTurma(turma, usuarioLogado)) {
-            System.out.println("Erro: você não é o professor responsável por esta turma.");
-            return;
-        }
+        Turma turma = diario.getTurmaAssociada();
 
         List<String> alunos = turma.getAlunoMatriculados();
         if (alunos.isEmpty()) {
             System.out.println("Nenhum aluno matriculado nesta turma.");
+            return;
+        }
+
+        AvaliacaoDiario avaliacao = escolherAvaliacaoDoDiario(diario);
+        if (avaliacao == null) {
+            return;
+        }
+
+        System.out.println(
+                "\nDigite a nota de cada aluno (0 a "
+                        + avaliacao.getNotaMaxima()
+                        + ", Enter para pular):");
+        for (String matricula : alunos) {
+            Usuario aluno = usuarioService.buscarPorMatricula(matricula);
+            String nome = (aluno != null) ? aluno.getNome() : matricula;
+            System.out.print("   " + nome + " (" + matricula + "): ");
+            String entrada = scanner.nextLine().trim();
+            if (entrada.isEmpty()) {
+                continue;
+            }
+            try {
+                double nota = Double.parseDouble(entrada.replace(",", "."));
+                avaliacaoService.lancarNota(
+                        avaliacao.getCodigo(), usuarioLogado.getMatricula(), matricula, nota);
+                System.out.println("      Nota " + nota + " lançada.");
+            } catch (NumberFormatException e) {
+                System.out.println("      Erro: nota inválida.");
+            } catch (AcessoNegadoException e) {
+                System.out.println("      Acesso negado: " + e.getMessage());
+            } catch (IllegalArgumentException | IllegalStateException e) {
+                System.out.println("      Erro: " + e.getMessage());
+            }
+        }
+    }
+
+    /** RF34/RF48 - O professor altera a nota de um aluno em uma avaliação específica do diário. */
+    private void alterarNotas() {
+        Diario diario = escolherDiarioDoProfessor();
+        if (diario == null) {
+            return;
+        }
+        Turma turma = diario.getTurmaAssociada();
+
+        List<String> alunos = turma.getAlunoMatriculados();
+        if (alunos.isEmpty()) {
+            System.out.println("Nenhum aluno matriculado nesta turma.");
+            return;
+        }
+
+        AvaliacaoDiario avaliacao = escolherAvaliacaoDoDiario(diario);
+        if (avaliacao == null) {
             return;
         }
 
@@ -1325,36 +1349,106 @@ public class CLI {
             return;
         }
 
-        Avaliacao avaliacao = avaliacaoService.buscarAvaliacao(codigoTurma, matricula);
-        if (avaliacao == null || avaliacao.getNotas().isEmpty()) {
-            System.out.println("Nenhuma nota lançada para este aluno.");
+        Avaliacao boletim = avaliacaoService.buscarAvaliacao(turma.getCodigo(), matricula);
+        if (boletim == null || !boletim.possuiNotaPara(avaliacao.getCodigo())) {
+            System.out.println("Nenhuma nota lançada para este aluno nesta avaliação.");
             return;
         }
 
-        System.out.println("Notas atuais: " + avaliacao.getNotas());
-        System.out.print(
-                "Índice da nota que deseja alterar (1 a " + avaliacao.getNotas().size() + "): ");
-        String entradaIndice = scanner.nextLine().trim();
+        System.out.println(
+                "Nota atual: " + boletim.getNotasPorAvaliacao().get(avaliacao.getCodigo()));
+        System.out.print("Nova nota (0 a " + avaliacao.getNotaMaxima() + "): ");
+        String entradaNota = scanner.nextLine().trim();
         try {
-            int indice = Integer.parseInt(entradaIndice) - 1;
-            if (indice < 0 || indice >= avaliacao.getNotas().size()) {
-                System.out.println("Erro: índice inválido.");
-                return;
-            }
-
-            System.out.print("Nova nota: ");
-            String entradaNota = scanner.nextLine().trim();
             double novaNota = Double.parseDouble(entradaNota.replace(",", "."));
-
-            avaliacaoService.alterarNota(codigoTurma, matricula, indice, novaNota);
+            avaliacaoService.alterarNota(
+                    avaliacao.getCodigo(), usuarioLogado.getMatricula(), matricula, novaNota);
             System.out.println("Nota alterada com sucesso.");
         } catch (NumberFormatException e) {
             System.out.println("Erro: valor inválido.");
+        } catch (AcessoNegadoException e) {
+            System.out.println("Acesso negado: " + e.getMessage());
         } catch (IllegalStateException e) {
-            System.out.println("[ERRO] Operação negada. O diário desta turma já foi encerrado.");
+            System.out.println("[ERRO] Operação negada. A turma/diário já foi encerrado.");
         } catch (IllegalArgumentException e) {
             System.out.println("Erro: " + e.getMessage());
         }
+    }
+
+    /**
+     * RF44/RF47 - Lista os diários das turmas do professor logado e devolve o diário escolhido, ou
+     * {@code null} se não houver diário disponível ou a escolha for inválida.
+     */
+    private Diario escolherDiarioDoProfessor() {
+        List<Diario> diarios =
+                diarioService.listarDiariosPorProfessor(usuarioLogado.getMatricula());
+        if (diarios.isEmpty()) {
+            System.out.println("Você não é responsável por nenhum diário.");
+            return null;
+        }
+
+        System.out.println("\nSeus diários:");
+        for (Diario d : diarios) {
+            System.out.println(
+                    "   "
+                            + d.getCodigo()
+                            + " - turma "
+                            + d.getCodigoTurma()
+                            + " ("
+                            + d.getDescricao()
+                            + ")");
+        }
+
+        System.out.print("Código do diário: ");
+        String codigoDiario = scanner.nextLine().trim();
+
+        Diario diario = diarioService.buscarPorCodigo(codigoDiario);
+        if (diario == null || !diarios.contains(diario)) {
+            System.out.println("Erro: Diário não encontrado ou você não é o responsável por ele.");
+            return null;
+        }
+        return diario;
+    }
+
+    /**
+     * RF47/RF48 - Lista as avaliações cadastradas em um diário e devolve a escolhida, ou {@code
+     * null} se não houver nenhuma ou a escolha for inválida.
+     */
+    private AvaliacaoDiario escolherAvaliacaoDoDiario(Diario diario) {
+        List<AvaliacaoDiario> avaliacoes =
+                avaliacaoDiarioService.listarPorDiario(diario.getCodigo());
+        if (avaliacoes.isEmpty()) {
+            System.out.println(
+                    "Este diário ainda não possui avaliações cadastradas (opção 8 do menu).");
+            return null;
+        }
+
+        System.out.println("\nAvaliações deste diário:");
+        for (AvaliacaoDiario a : avaliacoes) {
+            System.out.println(
+                    "   "
+                            + a.getCodigo()
+                            + " - "
+                            + a.getDescricao()
+                            + " (etapa "
+                            + a.getEtapa()
+                            + ", peso "
+                            + a.getPeso()
+                            + ", nota máxima "
+                            + a.getNotaMaxima()
+                            + ")");
+        }
+
+        System.out.print("Código da avaliação: ");
+        String codigoAvaliacao = scanner.nextLine().trim();
+
+        AvaliacaoDiario avaliacao = avaliacaoDiarioService.buscarPorCodigo(codigoAvaliacao);
+        if (avaliacao == null
+                || !diario.getCodigo().equalsIgnoreCase(avaliacao.getCodigoDiario())) {
+            System.out.println("Erro: Avaliação não encontrada neste diário.");
+            return null;
+        }
+        return avaliacao;
     }
 
     /** RF36 - O professor fecha as notas de uma turma. */
@@ -1452,9 +1546,23 @@ public class CLI {
                 continue;
             }
 
-            System.out.println("   Notas: " + avaliacao.getNotas());
+            // RF48: notas exibidas por avaliação do diário (descrição + peso), não mais soltas.
+            List<NotaAvaliacaoDTO> notasDetalhadas =
+                    avaliacaoService.listarNotasDoAlunoNaTurma(codigoTurma, matricula);
+            System.out.println("   Notas por avaliação:");
+            for (NotaAvaliacaoDTO detalhe : notasDetalhadas) {
+                System.out.println(
+                        "      "
+                                + detalhe.descricaoAvaliacao()
+                                + " (peso "
+                                + detalhe.peso()
+                                + ", máx "
+                                + detalhe.notaMaxima()
+                                + "): "
+                                + (detalhe.lancada() ? detalhe.nota() : "não lançada"));
+            }
             System.out.printf(
-                    "   Média (RF32): %.2f%n",
+                    "   Média ponderada (RF32): %.2f%n",
                     avaliacaoService.calcularMedia(codigoTurma, matricula));
 
             // Turma fechada: a situação já foi consolidada no fechamento (RF36) e não pode mais
@@ -1758,7 +1866,9 @@ public class CLI {
         List<Diario> diarios = diarioService.listarDiariosPorTurma(turma.getCodigo());
         for (Diario d : diarios) {
             if (d.getProfessorResponsavel() != null
-                    && d.getProfessorResponsavel().getMatricula().equalsIgnoreCase(professor.getMatricula())) {
+                    && d.getProfessorResponsavel()
+                            .getMatricula()
+                            .equalsIgnoreCase(professor.getMatricula())) {
                 return true;
             }
         }

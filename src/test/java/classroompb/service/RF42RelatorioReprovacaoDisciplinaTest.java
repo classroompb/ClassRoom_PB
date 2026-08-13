@@ -8,16 +8,22 @@ import java.util.List;
 import org.example.classroompb.dto.ReprovacaoDisciplinaDTO;
 import org.example.classroompb.exception.AcessoNegadoException;
 import org.example.classroompb.model.Avaliacao;
+import org.example.classroompb.model.AvaliacaoDiario;
+import org.example.classroompb.model.Diario;
 import org.example.classroompb.model.Disciplina;
 import org.example.classroompb.model.PeriodoLetivo;
 import org.example.classroompb.model.Turma;
 import org.example.classroompb.model.Usuario;
+import org.example.classroompb.repository.AvaliacaoDiarioRepository;
 import org.example.classroompb.repository.AvaliacaoRepository;
+import org.example.classroompb.repository.DiarioRepository;
 import org.example.classroompb.repository.DisciplinaRepository;
 import org.example.classroompb.repository.PeriodoLetivoRepository;
 import org.example.classroompb.repository.TurmaRepository;
 import org.example.classroompb.repository.UsuarioRepository;
+import org.example.classroompb.service.AvaliacaoDiarioService;
 import org.example.classroompb.service.AvaliacaoService;
+import org.example.classroompb.service.DiarioService;
 import org.example.classroompb.service.DisciplinaService;
 import org.example.classroompb.service.PeriodoLetivoService;
 import org.example.classroompb.service.TurmaService;
@@ -25,11 +31,18 @@ import org.example.classroompb.service.UsuarioService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** RF42 — o coordenador gera o relatório de reprovação por disciplina (RN11 nota, RN12 falta). */
+/**
+ * RF42 — o coordenador gera o relatório de reprovação por disciplina (RN11 nota, RN12 falta).
+ *
+ * <p>RF48: cada nota é lançada em uma avaliação distinta do diário da turma (peso 1.0, nota máxima
+ * 10.0), então a média ponderada resultante equivale à nota única lançada.
+ */
 class RF42RelatorioReprovacaoDisciplinaTest {
 
     private AvaliacaoService avaliacaoService;
     private TurmaService turmaService;
+    private DiarioService diarioService;
+    private AvaliacaoDiarioService avaliacaoDiarioService;
     private UsuarioService usuarioService;
     private DisciplinaService disciplinaService;
     private PeriodoLetivoService periodoLetivoService;
@@ -44,6 +57,36 @@ class RF42RelatorioReprovacaoDisciplinaTest {
 
         @Override
         public void salvarTodos(List<Avaliacao> avaliacoes) {
+            lista.clear();
+            lista.addAll(avaliacoes);
+        }
+    }
+
+    static class DiarioRepositorioFake extends DiarioRepository {
+        private final List<Diario> lista = new ArrayList<>();
+
+        @Override
+        public List<Diario> carregarTodos() {
+            return new ArrayList<>(lista);
+        }
+
+        @Override
+        public void salvarTodos(List<Diario> diarios) {
+            lista.clear();
+            lista.addAll(diarios);
+        }
+    }
+
+    static class AvaliacaoDiarioRepositorioFake extends AvaliacaoDiarioRepository {
+        private final List<AvaliacaoDiario> lista = new ArrayList<>();
+
+        @Override
+        public List<AvaliacaoDiario> carregarTodos() {
+            return new ArrayList<>(lista);
+        }
+
+        @Override
+        public void salvarTodos(List<AvaliacaoDiario> avaliacoes) {
             lista.clear();
             lista.addAll(avaliacoes);
         }
@@ -111,6 +154,7 @@ class RF42RelatorioReprovacaoDisciplinaTest {
 
     private Turma turmaAlgoritmos;
     private Turma turmaBanco;
+    private int contadorAvaliacoes;
 
     @BeforeEach
     void setUp() {
@@ -119,7 +163,17 @@ class RF42RelatorioReprovacaoDisciplinaTest {
         periodoLetivoService = new PeriodoLetivoService(new PeriodoLetivoRepositorioFake());
         turmaService =
                 new TurmaService(new TurmaRepositorioFake(), usuarioService, disciplinaService);
-        avaliacaoService = new AvaliacaoService(new AvaliacaoRepositorioFake(), turmaService);
+        diarioService =
+                new DiarioService(new DiarioRepositorioFake(), turmaService, usuarioService);
+        avaliacaoDiarioService =
+                new AvaliacaoDiarioService(new AvaliacaoDiarioRepositorioFake(), diarioService);
+        avaliacaoService =
+                new AvaliacaoService(
+                        new AvaliacaoRepositorioFake(),
+                        turmaService,
+                        diarioService,
+                        avaliacaoDiarioService);
+        contadorAvaliacoes = 0;
 
         usuarioService.cadastrar("COORDENADOR", "Coord", "C001", "coord@example.com", "1234");
         usuarioService.cadastrar("PROFESSOR", "Prof", "P001", "prof@example.com", "1234");
@@ -141,28 +195,44 @@ class RF42RelatorioReprovacaoDisciplinaTest {
         }
         turmaService.solicitarMatricula(turmaBanco.getCodigo(), "A004");
         turmaService.solicitarMatricula(turmaBanco.getCodigo(), "A005");
+
+        diarioService.cadastrarDiario(
+                turmaAlgoritmos.getCodigo(),
+                "Diário Algoritmos",
+                "P001",
+                "08:00-10:00",
+                "Sala 1",
+                60);
+        diarioService.cadastrarDiario(
+                turmaBanco.getCodigo(), "Diário Banco", "P001", "10:00-12:00", "Sala 2", 60);
     }
 
-    private void finalizar(String turma, String aluno, double nota, double frequencia) {
-        avaliacaoService.lancarNota(turma, aluno, nota);
-        avaliacaoService.registrarFrequencia(turma, aluno, frequencia);
-        avaliacaoService.definirSituacaoFinal(turma, aluno);
+    /** RF48: cadastra mais uma avaliação (peso 1.0, nota máxima 10.0) no diário da turma. */
+    private AvaliacaoDiario novaAvaliacao(Turma turma) {
+        Diario diario = diarioService.listarDiariosPorTurma(turma.getCodigo()).get(0);
+        contadorAvaliacoes++;
+        return avaliacaoDiarioService.cadastrarAvaliacao(
+                diario.getCodigo(), "P001", "Avaliação " + contadorAvaliacoes, 1, 1.0, 10.0);
+    }
+
+    private void finalizar(Turma turma, String aluno, double nota, double frequencia) {
+        avaliacaoService.lancarNota(novaAvaliacao(turma).getCodigo(), "P001", aluno, nota);
+        avaliacaoService.registrarFrequencia(turma.getCodigo(), aluno, frequencia);
+        avaliacaoService.definirSituacaoFinal(turma.getCodigo(), aluno);
     }
 
     @Test
     void separaReprovacaoPorNotaEPorFaltaEcalculaTaxa() {
         Usuario coordenador = usuarioService.buscarPorMatricula("C001");
-        String algoritmos = turmaAlgoritmos.getCodigo();
-        String banco = turmaBanco.getCodigo();
 
         // Algoritmos: 1 aprovado, 1 reprovado por nota, 1 reprovado por falta -> 2/3 reprovados
-        finalizar(algoritmos, "A001", 8.0, 90.0); // aprovado
-        finalizar(algoritmos, "A002", 2.0, 90.0); // reprovado por nota (RN11)
-        finalizar(algoritmos, "A003", 9.0, 50.0); // reprovado por falta (RN12)
+        finalizar(turmaAlgoritmos, "A001", 8.0, 90.0); // aprovado
+        finalizar(turmaAlgoritmos, "A002", 2.0, 90.0); // reprovado por nota (RN11)
+        finalizar(turmaAlgoritmos, "A003", 9.0, 50.0); // reprovado por falta (RN12)
 
         // Banco de Dados: 2 aprovados -> 0 reprovados
-        finalizar(banco, "A004", 7.5, 95.0);
-        finalizar(banco, "A005", 8.0, 88.0);
+        finalizar(turmaBanco, "A004", 7.5, 95.0);
+        finalizar(turmaBanco, "A005", 8.0, 88.0);
 
         List<ReprovacaoDisciplinaDTO> relatorio =
                 avaliacaoService.relatorioReprovacaoPorDisciplina(coordenador);
@@ -189,10 +259,10 @@ class RF42RelatorioReprovacaoDisciplinaTest {
     @Test
     void avaliacaoEmAndamentoNaoEntraNaConta() {
         Usuario coordenador = usuarioService.buscarPorMatricula("C001");
-        String algoritmos = turmaAlgoritmos.getCodigo();
 
         // Só lança nota, não define situação final: fica EM_ANDAMENTO
-        avaliacaoService.lancarNota(algoritmos, "A001", 2.0);
+        avaliacaoService.lancarNota(
+                novaAvaliacao(turmaAlgoritmos).getCodigo(), "P001", "A001", 2.0);
 
         List<ReprovacaoDisciplinaDTO> relatorio =
                 avaliacaoService.relatorioReprovacaoPorDisciplina(coordenador);

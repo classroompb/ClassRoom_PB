@@ -129,42 +129,37 @@ class RF44RF45DiarioTest {
 
     @Test
     @Order(1)
-    @DisplayName("RF45: Deve permitir criar 3 diários diferentes para a mesma Turma (1 Turma -> N Diários)")
+    @DisplayName(
+            "RF45: Deve permitir criar 3 diários diferentes para a mesma Turma (1 Turma -> N Diários)")
     void devePermitirCriarTresDiariosParaMesmaTurma() {
         PeriodoLetivo periodo = periodoLetivoService.buscarPorIdentificador("2024.1");
         Turma turma = turmaService.ofertarTurma("CC101", periodo, 60, "08:00-12:00", "Auditório 1");
         String codigoTurma = turma.getCodigo();
 
-        Diario d1 = diarioService.cadastrarDiario(
-                codigoTurma,
-                "Turma Teórica A",
-                "P001",
-                "08:00-10:00",
-                "Sala 101",
-                30);
+        Diario d1 =
+                diarioService.cadastrarDiario(
+                        codigoTurma, "Turma Teórica A", "P001", "08:00-10:00", "Sala 101", 30);
 
-        Diario d2 = diarioService.cadastrarDiario(
-                codigoTurma,
-                "Turma Prática B",
-                "P002",
-                "10:00-12:00",
-                "Lab 01",
-                30);
+        Diario d2 =
+                diarioService.cadastrarDiario(
+                        codigoTurma, "Turma Prática B", "P002", "10:00-12:00", "Lab 01", 30);
 
-        Diario d3 = diarioService.cadastrarDiario(
-                codigoTurma,
-                "Turma de Exercícios C",
-                "P003",
-                "14:00-16:00",
-                "Sala 102",
-                20);
+        Diario d3 =
+                diarioService.cadastrarDiario(
+                        codigoTurma,
+                        "Turma de Exercícios C",
+                        "P003",
+                        "14:00-16:00",
+                        "Sala 102",
+                        20);
 
         assertNotNull(d1);
         assertNotNull(d2);
         assertNotNull(d3);
 
         List<Diario> diariosDaTurma = diarioService.listarDiariosPorTurma(codigoTurma);
-        assertEquals(3, diariosDaTurma.size(), "A turma deve possuir exatamente 3 diários cadastrados.");
+        assertEquals(
+                3, diariosDaTurma.size(), "A turma deve possuir exatamente 3 diários cadastrados.");
         assertEquals(codigoTurma, d1.getCodigoTurma());
         assertEquals(codigoTurma, d2.getCodigoTurma());
         assertEquals(codigoTurma, d3.getCodigoTurma());
@@ -172,48 +167,66 @@ class RF44RF45DiarioTest {
 
     @Test
     @Order(2)
-    @DisplayName("RF44: Deve impedir a criação de um diário se a Turma ou o Professor informados não existirem")
+    @DisplayName(
+            "RF44: Deve impedir a criação de um diário se a Turma ou o Professor informados não existirem")
     void deveImpedirCriacaoDiarioComTurmaOuProfessorInexistente() {
         PeriodoLetivo periodo = periodoLetivoService.buscarPorIdentificador("2024.1");
         Turma turma = turmaService.ofertarTurma("CC101", periodo, 30, "08:00-10:00", "Sala 1");
         String codigoTurma = turma.getCodigo();
 
         // Caso 1: Turma inexistente
-        Exception exTurma = assertThrows(
-                IllegalArgumentException.class,
-                () -> diarioService.cadastrarDiario(
-                        "TURMA_INEXISTENTE",
-                        "Diário A",
-                        "P001",
-                        "08:00-10:00",
-                        "Sala 1",
-                        30));
+        Exception exTurma =
+                assertThrows(
+                        IllegalArgumentException.class,
+                        () ->
+                                diarioService.cadastrarDiario(
+                                        "TURMA_INEXISTENTE",
+                                        "Diário A",
+                                        "P001",
+                                        "08:00-10:00",
+                                        "Sala 1",
+                                        30));
         assertTrue(exTurma.getMessage().toLowerCase().contains("turma não encontrada"));
 
         // Caso 2: Professor inexistente
-        Exception exProf = assertThrows(
-                IllegalArgumentException.class,
-                () -> diarioService.cadastrarDiario(
-                        codigoTurma,
-                        "Diário A",
-                        "P999_INEXISTENTE",
-                        "08:00-10:00",
-                        "Sala 1",
-                        30));
+        Exception exProf =
+                assertThrows(
+                        IllegalArgumentException.class,
+                        () ->
+                                diarioService.cadastrarDiario(
+                                        codigoTurma,
+                                        "Diário A",
+                                        "P999_INEXISTENTE",
+                                        "08:00-10:00",
+                                        "Sala 1",
+                                        30));
         assertTrue(exProf.getMessage().toLowerCase().contains("professor não encontrado"));
     }
 
     @Test
     @Order(3)
-    @DisplayName("RF45: Deve permitir que 1 Professor possua múltiplos diários (1 Professor -> N Diários)")
+    @DisplayName(
+            "RF45: Deve permitir que 1 Professor possua múltiplos diários (1 Professor -> N Diários)")
     void devePermitirUmProfessorPossuirMultiplosDiarios() {
         PeriodoLetivo periodo = periodoLetivoService.buscarPorIdentificador("2024.1");
         Turma t1 = turmaService.ofertarTurma("CC101", periodo, 30, "08:00-10:00", "Sala 1");
 
-        Diario d1 = diarioService.cadastrarDiario(
-                t1.getCodigo(), "Diário 1 Prof Carlos", "P001", "08:00-10:00", "Sala 1", 30);
-        Diario d2 = diarioService.cadastrarDiario(
-                t1.getCodigo(), "Diário 2 Prof Carlos", "P001", "10:00-12:00", "Sala 2", 30);
+        Diario d1 =
+                diarioService.cadastrarDiario(
+                        t1.getCodigo(),
+                        "Diário 1 Prof Carlos",
+                        "P001",
+                        "08:00-10:00",
+                        "Sala 1",
+                        30);
+        Diario d2 =
+                diarioService.cadastrarDiario(
+                        t1.getCodigo(),
+                        "Diário 2 Prof Carlos",
+                        "P001",
+                        "10:00-12:00",
+                        "Sala 2",
+                        30);
 
         List<Diario> diariosProf = diarioService.listarDiariosPorProfessor("P001");
         assertEquals(2, diariosProf.size(), "O professor P001 deve possuir 2 diários.");
@@ -223,7 +236,8 @@ class RF44RF45DiarioTest {
 
     @Test
     @Order(4)
-    @DisplayName("RF11 (Refatorado): Turma deve ser instanciada apenas com limite de vagas sem depender de professor, horário ou sala")
+    @DisplayName(
+            "RF11 (Refatorado): Turma deve ser instanciada apenas com limite de vagas sem depender de professor, horário ou sala")
     void deveInstanciarTurmaApenasComLimiteDeVagas() {
         Disciplina disc = disciplinaService.buscarPorCodigo("CC101");
         PeriodoLetivo periodo = periodoLetivoService.buscarPorIdentificador("2024.1");
@@ -240,37 +254,48 @@ class RF44RF45DiarioTest {
 
     @Test
     @Order(5)
-    @DisplayName("RF12 (Refatorado): Deve impedir choque de horário para o mesmo Professor lançando ChoqueDeHorarioException")
+    @DisplayName(
+            "RF12 (Refatorado): Deve impedir choque de horário para o mesmo Professor lançando ChoqueDeHorarioException")
     void deveImpedirChoqueDeHorarioParaMesmoProfessor() {
         PeriodoLetivo periodo = periodoLetivoService.buscarPorIdentificador("2024.1");
         Turma t1 = turmaService.ofertarTurma("CC101", periodo, 30, "08:00-10:00", "Sala 1");
         Turma t2 = turmaService.ofertarTurma("CC102", periodo, 30, "08:00-10:00", "Sala 2");
 
         // Adiciona primeiro diário para P001 no horário "24M12"
-        diarioService.cadastrarDiario(
-                t1.getCodigo(), "Diário 1", "P001", "24M12", "Sala 1", 60);
+        diarioService.cadastrarDiario(t1.getCodigo(), "Diário 1", "P001", "24M12", "Sala 1", 60);
 
-        // Tenta adicionar segundo diário para o mesmo professor com o mesmo horário "24M12" (mesmo em turma diferente)
-        ChoqueDeHorarioException ex = assertThrows(
-                ChoqueDeHorarioException.class,
-                () -> diarioService.cadastrarDiario(
-                        t2.getCodigo(), "Diário 2 Conflito", "P001", "24M12", "Sala 2", 60));
+        // Tenta adicionar segundo diário para o mesmo professor com o mesmo horário "24M12" (mesmo
+        // em turma diferente)
+        ChoqueDeHorarioException ex =
+                assertThrows(
+                        ChoqueDeHorarioException.class,
+                        () ->
+                                diarioService.cadastrarDiario(
+                                        t2.getCodigo(),
+                                        "Diário 2 Conflito",
+                                        "P001",
+                                        "24M12",
+                                        "Sala 2",
+                                        60));
 
         assertTrue(ex.getMessage().contains("conflito de horário"));
     }
 
     @Test
     @Order(6)
-    @DisplayName("RF12 (Refatorado): Deve permitir cadastrar dois diários em horários distintos para o mesmo Professor")
+    @DisplayName(
+            "RF12 (Refatorado): Deve permitir cadastrar dois diários em horários distintos para o mesmo Professor")
     void devePermitirHorariosDistintosParaMesmoProfessor() {
         PeriodoLetivo periodo = periodoLetivoService.buscarPorIdentificador("2024.1");
         Turma t1 = turmaService.ofertarTurma("CC101", periodo, 30, "08:00-10:00", "Sala 1");
         Turma t2 = turmaService.ofertarTurma("CC102", periodo, 30, "10:00-12:00", "Sala 2");
 
-        Diario d1 = diarioService.cadastrarDiario(
-                t1.getCodigo(), "Diário Manhã", "P001", "24M12", "Sala 1", 60);
-        Diario d2 = diarioService.cadastrarDiario(
-                t2.getCodigo(), "Diário Tarde", "P001", "35T12", "Sala 2", 60);
+        Diario d1 =
+                diarioService.cadastrarDiario(
+                        t1.getCodigo(), "Diário Manhã", "P001", "24M12", "Sala 1", 60);
+        Diario d2 =
+                diarioService.cadastrarDiario(
+                        t2.getCodigo(), "Diário Tarde", "P001", "35T12", "Sala 2", 60);
 
         assertNotNull(d1);
         assertNotNull(d2);

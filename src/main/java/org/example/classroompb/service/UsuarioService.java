@@ -99,6 +99,7 @@ public class UsuarioService {
                     5. Alterar notas (antes do fechamento)
                     6. Fechar notas de uma turma
                     7. Emitir relatorio da turma
+                    8. Cadastrar avaliação no diário
                     0. Sair
                     """;
             case COORDENADOR ->

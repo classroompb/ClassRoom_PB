@@ -43,7 +43,15 @@ public class Diario implements Serializable {
             String horario,
             String sala,
             int cargaHoraria) {
-        this(codigo, turmaAssociada, descricao, professorResponsavel, horario, sala, cargaHoraria, SituacaoDiario.ATIVO);
+        this(
+                codigo,
+                turmaAssociada,
+                descricao,
+                professorResponsavel,
+                horario,
+                sala,
+                cargaHoraria,
+                SituacaoDiario.ATIVO);
     }
 
     public Diario(
@@ -53,7 +61,15 @@ public class Diario implements Serializable {
             String horario,
             String sala,
             int cargaHoraria) {
-        this(UUID.randomUUID().toString(), turmaAssociada, descricao, professorResponsavel, horario, sala, cargaHoraria, SituacaoDiario.ATIVO);
+        this(
+                UUID.randomUUID().toString(),
+                turmaAssociada,
+                descricao,
+                professorResponsavel,
+                horario,
+                sala,
+                cargaHoraria,
+                SituacaoDiario.ATIVO);
     }
 
     public String getCodigo() {

@@ -23,9 +23,7 @@ public class DiarioService {
     private List<Diario> diarios;
 
     public DiarioService(
-            DiarioRepository repository,
-            TurmaService turmaService,
-            UsuarioService usuarioService) {
+            DiarioRepository repository, TurmaService turmaService, UsuarioService usuarioService) {
         this.repository = repository;
         this.turmaService = turmaService;
         this.usuarioService = usuarioService;
@@ -33,8 +31,8 @@ public class DiarioService {
     }
 
     /**
-     * RF44: Cadastro de Diários (Coordenador cadastra diários para uma turma).
-     * Validates if Turma and Professor exist before creating the Diario.
+     * RF44: Cadastro de Diários (Coordenador cadastra diários para uma turma). Validates if Turma
+     * and Professor exist before creating the Diario.
      */
     public Diario cadastrarDiario(
             String codigoTurma,
@@ -48,8 +46,8 @@ public class DiarioService {
     }
 
     /**
-     * RF44 / RF45: Cadastro de Diário com código explícito ou auto-gerado.
-     * RF12: Valida choque de horário do professor.
+     * RF44 / RF45: Cadastro de Diário com código explícito ou auto-gerado. RF12: Valida choque de
+     * horário do professor.
      */
     public Diario cadastrarDiario(
             String codigoDiario,
@@ -87,7 +85,8 @@ public class DiarioService {
             throw new IllegalArgumentException("Carga horária deve ser maior que zero.");
         }
 
-        // RF12: Valida choque de horário para o mesmo professor (lança ChoqueDeHorarioException se houver conflito)
+        // RF12: Valida choque de horário para o mesmo professor (lança ChoqueDeHorarioException se
+        // houver conflito)
         validarHorarioProfessor(professor, horario);
 
         String idFinal =
@@ -111,13 +110,12 @@ public class DiarioService {
         return diario;
     }
 
-    /**
-     * RF12 (Refatorado): Valida se o professor já possui diário ativo com horário conflitante.
-     */
+    /** RF12 (Refatorado): Valida se o professor já possui diário ativo com horário conflitante. */
     private void validarHorarioProfessor(Professor professor, String horarioNovo) {
         List<Diario> diariosProfessor = listarDiariosPorProfessor(professor.getMatricula());
         for (Diario d : diariosProfessor) {
-            if (d.getSituacao() == SituacaoDiario.ATIVO && horarioConflita(d.getHorario(), horarioNovo)) {
+            if (d.getSituacao() == SituacaoDiario.ATIVO
+                    && horarioConflita(d.getHorario(), horarioNovo)) {
                 throw new ChoqueDeHorarioException(
                         "Professor possui conflito de horário no diário "
                                 + d.getCodigo()
@@ -129,8 +127,8 @@ public class DiarioService {
     }
 
     /**
-     * RF12: Lógica de verificação de choque de horários.
-     * Suporta tanto formato de faixa de tempo (HH:mm-HH:mm) quanto código CLI (ex: "24M12").
+     * RF12: Lógica de verificação de choque de horários. Suporta tanto formato de faixa de tempo
+     * (HH:mm-HH:mm) quanto código CLI (ex: "24M12").
      */
     public boolean horarioConflita(String horario1, String horario2) {
         if (horario1 == null || horario2 == null) {
@@ -198,9 +196,7 @@ public class DiarioService {
         return false;
     }
 
-    /**
-     * RF45: Retorna todos os diários associados a uma determinada turma (1 Turma -> N Diários).
-     */
+    /** RF45: Retorna todos os diários associados a uma determinada turma (1 Turma -> N Diários). */
     public List<Diario> listarDiariosPorTurma(String codigoTurma) {
         if (codigoTurma == null) {
             return new ArrayList<>();
@@ -209,12 +205,15 @@ public class DiarioService {
                 .filter(
                         d ->
                                 d.getTurmaAssociada() != null
-                                        && d.getTurmaAssociada().getCodigo().equalsIgnoreCase(codigoTurma))
+                                        && d.getTurmaAssociada()
+                                                .getCodigo()
+                                                .equalsIgnoreCase(codigoTurma))
                 .collect(Collectors.toList());
     }
 
     /**
-     * RF45: Retorna todos os diários associados a um determinado professor (1 Professor -> N Diários).
+     * RF45: Retorna todos os diários associados a um determinado professor (1 Professor -> N
+     * Diários).
      */
     public List<Diario> listarDiariosPorProfessor(String matriculaProfessor) {
         if (matriculaProfessor == null) {
