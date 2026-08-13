@@ -107,76 +107,50 @@ class RF14AlterarCancelarTurmaTest {
 
     @Test
     @Order(1)
-    void deveAlterarSalaComSucesso() {
-        Turma alterada = turmaService.alterarTurma(turma.getCodigo(), null, null, null, "Sala B2");
-        assertNotNull(alterada);
-    }
-
-    @Test
-    @Order(2)
-    void deveAlterarHorarioComSucesso() {
-        Turma alterada =
-                turmaService.alterarTurma(turma.getCodigo(), null, null, "14:00-16:00", null);
-        assertNotNull(alterada);
-    }
-
-    @Test
-    @Order(3)
     void deveAlterarLimiteVagasComSucesso() {
-        Turma alterada = turmaService.alterarTurma(turma.getCodigo(), null, 50, null, null);
+        Turma alterada = turmaService.alterarTurma(turma.getCodigo(), 50);
         assertEquals(50, alterada.getLimiteVagas());
     }
 
     @Test
-    @Order(4)
-    void deveAlterarProfessorComSucesso() {
-        Turma alterada = turmaService.alterarTurma(turma.getCodigo(), "P002", null, null, null);
-        assertNotNull(alterada);
-    }
-
-    @Test
-    @Order(5)
-    void deveRejeitarAlteracaoComTurmaInexistente() {
+    @Order(2)
+    void deveRejeitarAtributosQueAgoraPertencemAoDiario() {
         assertThrows(
                 IllegalArgumentException.class,
-                () -> turmaService.alterarTurma("INVALIDO", null, null, null, "Sala X"));
+                () -> turmaService.alterarTurma(turma.getCodigo(), "P002", null, null, null));
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        turmaService.alterarTurma(
+                                turma.getCodigo(), null, null, "14:00-16:00", null));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> turmaService.alterarTurma(turma.getCodigo(), null, null, null, "Sala B2"));
     }
 
     @Test
-    @Order(6)
+    @Order(3)
+    void deveRejeitarAlteracaoComTurmaInexistente() {
+        assertThrows(
+                IllegalArgumentException.class, () -> turmaService.alterarTurma("INVALIDO", 40));
+    }
+
+    @Test
+    @Order(4)
     void deveRejeitarAlteracaoComPeriodoAtivo() {
         periodo.ativar();
         assertThrows(
                 IllegalStateException.class,
-                () -> turmaService.alterarTurma(turma.getCodigo(), null, null, null, "Sala X"));
+                () -> turmaService.alterarTurma(turma.getCodigo(), 40));
     }
 
     @Test
-    @Order(7)
+    @Order(5)
     void deveRejeitarAlteracaoComPeriodoEncerrado() {
         periodo.encerrar();
         assertThrows(
                 IllegalStateException.class,
-                () -> turmaService.alterarTurma(turma.getCodigo(), null, null, null, "Sala X"));
-    }
-
-    @Test
-    @Order(8)
-    void deveRejeitarAlteracaoProfessorComChoqueHorario() {
-        // P002 já tem turma no mesmo horário
-        turmaService.ofertarTurma("CC101", "P002", periodo, 20, "08:00-10:00", "Sala B1");
-
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> turmaService.alterarTurma(turma.getCodigo(), "P002", null, null, null));
-    }
-
-    @Test
-    @Order(9)
-    void deveRejeitarAlteracaoComProfessorInexistente() {
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> turmaService.alterarTurma(turma.getCodigo(), "INVALIDO", null, null, null));
+                () -> turmaService.alterarTurma(turma.getCodigo(), 40));
     }
 
     // ===== CANCELAR TURMA =====

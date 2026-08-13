@@ -87,6 +87,8 @@ public class CLI {
                         diarioService,
                         avaliacaoDiarioService,
                         frequenciaService);
+        this.diarioService.configurarFechamento(
+                frequenciaService, avaliacaoDiarioService, avaliacaoService);
         this.scanner = new Scanner(System.in);
     }
 
@@ -482,6 +484,12 @@ public class CLI {
         // RF51 - Professor visualiza somente os diários sob sua responsabilidade
         if (usuarioLogado.getTipo() == TipoUsuario.PROFESSOR && opcao.equals("9")) {
             consultarDiariosDoProfessor();
+            return;
+        }
+
+        // RF49 - Professor fecha um diário após concluir aulas, frequência, avaliações e notas
+        if (usuarioLogado.getTipo() == TipoUsuario.PROFESSOR && opcao.equals("10")) {
+            fecharDiario();
             return;
         }
 
@@ -955,25 +963,15 @@ public class CLI {
     private void alterarTurma() {
         System.out.print("Código da turma: ");
         String codigoTurma = scanner.nextLine().trim();
-        System.out.print("Nova matrícula do professor (deixe vazio para manter): ");
-        String novaMatriculaProfessor = scanner.nextLine().trim();
         System.out.print("Novo limite de vagas (deixe vazio para manter): ");
         String limiteTexto = scanner.nextLine().trim();
-        System.out.print("Novo horário (ex: 08:00-10:00, deixe vazio para manter): ");
-        String novoHorario = scanner.nextLine().trim();
-        System.out.print("Nova sala (deixe vazio para manter): ");
-        String novaSala = scanner.nextLine().trim();
 
         try {
             Integer novoLimiteVagas = limiteTexto.isBlank() ? null : Integer.parseInt(limiteTexto);
-            Turma turma =
-                    turmaService.alterarTurma(
-                            codigoTurma,
-                            novaMatriculaProfessor.isBlank() ? null : novaMatriculaProfessor,
-                            novoLimiteVagas,
-                            novoHorario.isBlank() ? null : novoHorario,
-                            novaSala.isBlank() ? null : novaSala);
+            Turma turma = turmaService.alterarTurma(codigoTurma, novoLimiteVagas);
             System.out.println("Turma alterada com sucesso: " + turma);
+            System.out.println(
+                    "Professor, horário, sala e carga horária devem ser alterados no diário.");
         } catch (NumberFormatException e) {
             System.out.println("Erro: limite de vagas deve ser um número inteiro.");
         } catch (IllegalArgumentException | IllegalStateException e) {
@@ -1621,6 +1619,30 @@ public class CLI {
                     diarioService.consultarDiariosDaTurma(usuarioLogado, codigoTurma);
             exibirDiarios(diarios, "Diários da turma " + codigoTurma);
         } catch (AcessoNegadoException | IllegalArgumentException e) {
+            System.out.println("Erro: " + e.getMessage());
+        }
+    }
+
+    /** RF49 - Fecha um diário e bloqueia qualquer edição posterior. */
+    private void fecharDiario() {
+        Diario diario = escolherDiarioDoProfessor();
+        if (diario == null) {
+            return;
+        }
+        System.out.print("Todas as aulas deste diário foram concluídas? (S/N): ");
+        String confirmacao = scanner.nextLine().trim();
+        if (!confirmacao.equalsIgnoreCase("S")) {
+            System.out.println("Fechamento cancelado.");
+            return;
+        }
+        try {
+            diarioService.marcarAulasComoConcluidas(
+                    diario.getCodigo(), usuarioLogado.getMatricula());
+            diarioService.fecharDiario(diario.getCodigo(), usuarioLogado.getMatricula());
+            System.out.println("Diário fechado com sucesso. Ele está bloqueado para edição.");
+        } catch (AcessoNegadoException e) {
+            System.out.println("Acesso negado: " + e.getMessage());
+        } catch (IllegalArgumentException | IllegalStateException e) {
             System.out.println("Erro: " + e.getMessage());
         }
     }

@@ -19,6 +19,7 @@ import org.example.classroompb.model.Disciplina;
 import org.example.classroompb.model.HistoricoAlunoCurso;
 import org.example.classroompb.model.ItemHistoricoAcademico;
 import org.example.classroompb.model.ItemRelatorioTurma;
+import org.example.classroompb.model.SituacaoDiario;
 import org.example.classroompb.model.SituacaoFinal;
 import org.example.classroompb.model.StatusPeriodoLetivo;
 import org.example.classroompb.model.TipoUsuario;
@@ -106,6 +107,7 @@ public class AvaliacaoService {
         AvaliacaoDiario avaliacaoDiario = exigirAvaliacaoDiario(codigoAvaliacao);
         Diario diario = exigirDiarioDaAvaliacao(avaliacaoDiario);
         exigirProfessorResponsavel(diario, matriculaProfessor);
+        exigirDiarioEditavel(diario);
         Turma turma = diario.getTurmaAssociada();
 
         Avaliacao boletim = obterOuCriarAvaliacao(turma.getCodigo(), matriculaAluno);
@@ -125,6 +127,7 @@ public class AvaliacaoService {
         AvaliacaoDiario avaliacaoDiario = exigirAvaliacaoDiario(codigoAvaliacao);
         Diario diario = exigirDiarioDaAvaliacao(avaliacaoDiario);
         exigirProfessorResponsavel(diario, matriculaProfessor);
+        exigirDiarioEditavel(diario);
         Turma turma = diario.getTurmaAssociada();
 
         if (turma.isFechada()) {
@@ -260,6 +263,42 @@ public class AvaliacaoService {
 
     private Turma exigirTurmaDaAvaliacao(AvaliacaoDiario avaliacaoDiario) {
         return exigirDiarioDaAvaliacao(avaliacaoDiario).getTurmaAssociada();
+    }
+
+    /** RN23: diário encerrado ou cancelado não aceita lançamento nem alteração de notas. */
+    private void exigirDiarioEditavel(Diario diario) {
+        if (diario.getSituacao() != SituacaoDiario.ATIVO) {
+            throw new IllegalStateException(
+                    "Diário " + diario.getCodigo() + " está fechado para edição de notas.");
+        }
+    }
+
+    /** RF49: verifica se o aluno já possui nota na avaliação informada. */
+    public boolean possuiNota(String codigoAvaliacao, String matriculaAluno) {
+        AvaliacaoDiario definicao = exigirAvaliacaoDiario(codigoAvaliacao);
+        Diario diario = exigirDiarioDaAvaliacao(definicao);
+        Avaliacao boletim = buscarAvaliacao(diario.getCodigoTurma(), matriculaAluno);
+        return boletim != null && boletim.getNotasPorAvaliacao().containsKey(codigoAvaliacao);
+    }
+
+    /** RF49: todas as avaliações do diário possuem nota para todos os alunos matriculados. */
+    public boolean notasCompletasNoDiario(String codigoDiario) {
+        Diario diario = diarioService.buscarPorCodigo(codigoDiario);
+        if (diario == null || diario.getTurmaAssociada() == null) {
+            return false;
+        }
+        List<AvaliacaoDiario> definicoes = avaliacaoDiarioService.listarPorDiario(codigoDiario);
+        if (definicoes.isEmpty()) {
+            return false;
+        }
+        for (String matricula : diario.getTurmaAssociada().getAlunoMatriculados()) {
+            for (AvaliacaoDiario definicao : definicoes) {
+                if (!possuiNota(definicao.getCodigo(), matricula)) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     private void exigirProfessorResponsavel(Diario diario, String matriculaProfessor) {
@@ -439,6 +478,7 @@ public class AvaliacaoService {
         if (turma.isFechada()) {
             throw new IllegalStateException("A turma já está fechada.");
         }
+        diarioService.exigirAoMenosUmDiarioNaTurma(codigoTurma);
 
         List<String> matriculas = turma.getAlunoMatriculados();
         for (String matricula : matriculas) {

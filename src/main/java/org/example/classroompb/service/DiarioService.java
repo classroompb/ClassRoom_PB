@@ -22,6 +22,9 @@ public class DiarioService {
     private final TurmaService turmaService;
     private final UsuarioService usuarioService;
     private List<Diario> diarios;
+    private FrequenciaService frequenciaService;
+    private AvaliacaoDiarioService avaliacaoDiarioService;
+    private AvaliacaoService avaliacaoService;
 
     public DiarioService(
             DiarioRepository repository, TurmaService turmaService, UsuarioService usuarioService) {
@@ -258,6 +261,144 @@ public class DiarioService {
             Usuario usuarioLogado, org.example.classroompb.model.TipoUsuario perfilEsperado) {
         if (usuarioLogado == null || usuarioLogado.getTipo() != perfilEsperado) {
             throw new AcessoNegadoException("Usuário sem permissão para realizar esta consulta.");
+        }
+    }
+
+    /** Configura as dependências usadas exclusivamente pelo fechamento do diário (RF49). */
+    public void configurarFechamento(
+            FrequenciaService frequenciaService,
+            AvaliacaoDiarioService avaliacaoDiarioService,
+            AvaliacaoService avaliacaoService) {
+        this.frequenciaService = frequenciaService;
+        this.avaliacaoDiarioService = avaliacaoDiarioService;
+        this.avaliacaoService = avaliacaoService;
+    }
+
+    /** RF11: alterações de professor, horário, sala e carga horária pertencem ao diário. */
+    public Diario alterarDiario(
+            String codigoDiario,
+            String matriculaProfessorResponsavel,
+            String novaMatriculaProfessor,
+            String novoHorario,
+            String novaSala,
+            Integer novaCargaHoraria) {
+        Diario diario = exigirDiario(codigoDiario);
+        exigirProfessorResponsavel(diario, matriculaProfessorResponsavel);
+        exigirAtivo(diario);
+
+        if (novaMatriculaProfessor != null && !novaMatriculaProfessor.isBlank()) {
+            Usuario usuario = usuarioService.buscarPorMatricula(novaMatriculaProfessor);
+            if (!(usuario instanceof Professor professor)) {
+                throw new IllegalArgumentException(
+                        "Professor não encontrado: " + novaMatriculaProfessor);
+            }
+            validarHorarioProfessor(
+                    professor,
+                    novoHorario != null && !novoHorario.isBlank()
+                            ? novoHorario
+                            : diario.getHorario());
+            diario.setProfessorResponsavel(professor);
+        }
+        if (novoHorario != null && !novoHorario.isBlank()) {
+            diario.setHorario(novoHorario);
+        }
+        if (novaSala != null && !novaSala.isBlank()) {
+            diario.setSala(novaSala);
+        }
+        if (novaCargaHoraria != null) {
+            if (novaCargaHoraria <= 0) {
+                throw new IllegalArgumentException("Carga horária deve ser maior que zero.");
+            }
+            diario.setCargaHoraria(novaCargaHoraria);
+        }
+        repository.salvarTodos(diarios);
+        return diario;
+    }
+
+    /** RF49: professor declara que todas as aulas previstas para o diário foram concluídas. */
+    public void marcarAulasComoConcluidas(String codigoDiario, String matriculaProfessor) {
+        Diario diario = exigirDiario(codigoDiario);
+        exigirProfessorResponsavel(diario, matriculaProfessor);
+        exigirAtivo(diario);
+        diario.setAulasConcluidas(true);
+        repository.salvarTodos(diarios);
+    }
+
+    /**
+     * RF49: encerra o diário somente quando aulas, frequência, avaliações e notas estiverem
+     * completas. Após a transição para ENCERRADO, os serviços de frequência, avaliações e notas
+     * bloqueiam novas edições (RN21/RN22/RN23).
+     */
+    public Diario fecharDiario(String codigoDiario, String matriculaProfessor) {
+        Diario diario = exigirDiario(codigoDiario);
+        exigirProfessorResponsavel(diario, matriculaProfessor);
+        exigirAtivo(diario);
+        exigirServicosDeFechamentoConfigurados();
+
+        if (!diario.isAulasConcluidas()) {
+            throw new IllegalStateException(
+                    "Não é possível fechar: as aulas não foram concluídas.");
+        }
+        if (!frequenciaService.frequenciaCompletaNoDiario(codigoDiario)) {
+            throw new IllegalStateException(
+                    "Não é possível fechar: a frequência está incompleta ou não há aulas registradas.");
+        }
+        if (!avaliacaoDiarioService.possuiAvaliacoes(codigoDiario)) {
+            throw new IllegalStateException(
+                    "Não é possível fechar: o diário não possui avaliações cadastradas.");
+        }
+        if (!avaliacaoService.notasCompletasNoDiario(codigoDiario)) {
+            throw new IllegalStateException(
+                    "Não é possível fechar: existem avaliações sem nota para algum aluno.");
+        }
+
+        diario.setSituacao(SituacaoDiario.ENCERRADO);
+        repository.salvarTodos(diarios);
+        return diario;
+    }
+
+    /** RN15: uma turma não pode ser finalizada sem possuir pelo menos um diário. */
+    public void exigirAoMenosUmDiarioNaTurma(String codigoTurma) {
+        if (listarDiariosPorTurma(codigoTurma).isEmpty()) {
+            throw new IllegalStateException(
+                    "A turma " + codigoTurma + " deve possuir pelo menos um diário. (RN15)");
+        }
+    }
+
+    private Diario exigirDiario(String codigoDiario) {
+        Diario diario = buscarPorCodigo(codigoDiario);
+        if (diario == null) {
+            throw new IllegalArgumentException("Diário não encontrado: " + codigoDiario);
+        }
+        return diario;
+    }
+
+    private void exigirAtivo(Diario diario) {
+        if (diario.getSituacao() != SituacaoDiario.ATIVO) {
+            throw new IllegalStateException(
+                    "Diário " + diario.getCodigo() + " não está ativo para edição.");
+        }
+    }
+
+    private void exigirProfessorResponsavel(Diario diario, String matriculaProfessor) {
+        if (matriculaProfessor == null || matriculaProfessor.isBlank()) {
+            throw new IllegalArgumentException("Matrícula do professor não pode ser vazia.");
+        }
+        if (diario.getProfessorResponsavel() == null
+                || !diario.getProfessorResponsavel()
+                        .getMatricula()
+                        .equalsIgnoreCase(matriculaProfessor)) {
+            throw new AcessoNegadoException(
+                    "Apenas o professor responsável pode alterar ou fechar o diário.");
+        }
+    }
+
+    private void exigirServicosDeFechamentoConfigurados() {
+        if (frequenciaService == null
+                || avaliacaoDiarioService == null
+                || avaliacaoService == null) {
+            throw new IllegalStateException(
+                    "Serviços acadêmicos não configurados para o fechamento do diário.");
         }
     }
 

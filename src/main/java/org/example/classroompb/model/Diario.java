@@ -15,6 +15,7 @@ public class Diario implements Serializable {
     private String sala;
     private int cargaHoraria;
     private SituacaoDiario situacao;
+    private boolean aulasConcluidas;
 
     public Diario(
             String codigo,
@@ -33,6 +34,7 @@ public class Diario implements Serializable {
         this.sala = sala;
         this.cargaHoraria = cargaHoraria;
         this.situacao = (situacao != null) ? situacao : SituacaoDiario.ATIVO;
+        this.aulasConcluidas = false;
     }
 
     public Diario(
@@ -144,6 +146,18 @@ public class Diario implements Serializable {
         this.situacao = situacao;
     }
 
+    public boolean isAulasConcluidas() {
+        return aulasConcluidas;
+    }
+
+    public void setAulasConcluidas(boolean aulasConcluidas) {
+        this.aulasConcluidas = aulasConcluidas;
+    }
+
+    public boolean isEncerrado() {
+        return situacao == SituacaoDiario.ENCERRADO;
+    }
+
     @Override
     public String toString() {
         return "Diario{"
@@ -167,6 +181,8 @@ public class Diario implements Serializable {
                 + cargaHoraria
                 + ", situacao="
                 + situacao
+                + ", aulasConcluidas="
+                + aulasConcluidas
                 + '}';
     }
 }

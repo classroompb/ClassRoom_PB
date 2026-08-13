@@ -517,73 +517,45 @@ public class TurmaService {
         return turma;
     }
 
+    /** RF14: altera apenas atributos pertencentes à turma. */
+    public Turma alterarTurma(String codigoTurma, Integer novoLimiteVagas) {
+        Turma turma = buscarPorCodigo(codigoTurma);
+        if (turma == null) {
+            throw new IllegalArgumentException("Turma não encontrada: " + codigoTurma);
+        }
+        if (turma.getPeriodoLetivo().getStatus() != StatusPeriodoLetivo.INATIVO) {
+            throw new IllegalStateException(
+                    "Não é possível alterar turma após o início das aulas.");
+        }
+        if (novoLimiteVagas != null) {
+            if (novoLimiteVagas <= 0) {
+                throw new IllegalArgumentException("Limite de vagas deve ser maior que zero.");
+            }
+            turma.ajustarLimiteVagas(novoLimiteVagas);
+            promoverDaListaDeEspera(turma);
+        }
+        repository.salvarTodos(turmas);
+        return turma;
+    }
+
+    /**
+     * Compatibilidade temporária: professor, horário e sala não pertencem mais à turma. Use
+     * DiarioService.alterarDiario para esses atributos.
+     */
+    @Deprecated
     public Turma alterarTurma(
             String codigoTurma,
             String novaMatriculaProfessor,
             Integer novoLimiteVagas,
             String novoHorario,
             String novaSala) {
-
-        Turma turma = buscarPorCodigo(codigoTurma);
-        if (turma == null) {
-            throw new IllegalArgumentException("Turma não encontrada: " + codigoTurma);
+        if ((novaMatriculaProfessor != null && !novaMatriculaProfessor.isBlank())
+                || (novoHorario != null && !novoHorario.isBlank())
+                || (novaSala != null && !novaSala.isBlank())) {
+            throw new IllegalArgumentException(
+                    "Professor, horário e sala devem ser alterados diretamente no diário.");
         }
-
-        if (turma.getPeriodoLetivo().getStatus() != StatusPeriodoLetivo.INATIVO) {
-            throw new IllegalStateException(
-                    "Não é possível alterar turma após o início das aulas.");
-        }
-
-        if (novaMatriculaProfessor != null && !novaMatriculaProfessor.isBlank()) {
-            // TODO: Refatorar alteração de professor de turma para
-            // DiarioService.alterarProfessorDoDiario(...)
-            Usuario u = usuarioService.buscarPorMatricula(novaMatriculaProfessor);
-            if (!(u instanceof Professor)) {
-                throw new IllegalArgumentException(
-                        "Professor não encontrado: " + novaMatriculaProfessor);
-            }
-            DiarioService ds = getDiarioService();
-            List<Diario> diarios = ds.listarDiariosPorTurma(codigoTurma);
-            for (Diario d : diarios) {
-                String horTarget = getHorarioDaTurma(turma);
-                ds.listarDiariosPorProfessor(novaMatriculaProfessor)
-                        .forEach(
-                                dp -> {
-                                    if (!dp.getCodigoTurma().equals(codigoTurma)
-                                            && dp.getSituacao() == SituacaoDiario.ATIVO
-                                            && horTarget != null
-                                            && horarioConflita(dp.getHorario(), horTarget)) {
-                                        throw new IllegalArgumentException(
-                                                "Professor possui conflito de horário com turma "
-                                                        + dp.getCodigoTurma()
-                                                        + ". (RN06)");
-                                    }
-                                });
-                d.setProfessorResponsavel((Professor) u);
-            }
-        }
-
-        if (novoLimiteVagas != null && novoLimiteVagas > 0) {
-            turma.ajustarLimiteVagas(novoLimiteVagas);
-            promoverDaListaDeEspera(turma);
-        }
-
-        if (novoHorario != null && !novoHorario.isBlank()) {
-            DiarioService ds = getDiarioService();
-            for (Diario d : ds.listarDiariosPorTurma(codigoTurma)) {
-                d.setHorario(novoHorario);
-            }
-        }
-
-        if (novaSala != null && !novaSala.isBlank()) {
-            DiarioService ds = getDiarioService();
-            for (Diario d : ds.listarDiariosPorTurma(codigoTurma)) {
-                d.setSala(novaSala);
-            }
-        }
-
-        repository.salvarTodos(turmas);
-        return turma;
+        return alterarTurma(codigoTurma, novoLimiteVagas);
     }
 
     public void cancelarTurma(String codigoTurma) {

@@ -282,7 +282,7 @@ class RF31LancarNotasTest {
     }
 
     @Test
-    void deveRejeitarLancamentoAposFechamento() {
+    void deveRejeitarLancamentoAposFechamentoDoBoletimDoAluno() {
         avaliacaoService.lancarNota(avaliacao1.getCodigo(), "P001", "A001", 8.0);
         avaliacaoService.buscarAvaliacao(turma.getCodigo(), "A001").fechar();
 

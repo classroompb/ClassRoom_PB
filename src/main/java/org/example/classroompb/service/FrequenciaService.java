@@ -3,11 +3,13 @@ package org.example.classroompb.service;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.example.classroompb.exception.AcessoNegadoException;
 import org.example.classroompb.model.Aluno;
 import org.example.classroompb.model.Diario;
 import org.example.classroompb.model.RegistroFrequencia;
+import org.example.classroompb.model.SituacaoDiario;
 import org.example.classroompb.model.Turma;
 import org.example.classroompb.model.Usuario;
 import org.example.classroompb.repository.FrequenciaRepository;
@@ -55,6 +57,7 @@ public class FrequenciaService {
             throw new IllegalArgumentException("Diário não encontrado: " + codigoDiario);
         }
         exigirProfessorResponsavel(diario, matriculaProfessor);
+        exigirDiarioEditavel(diario);
 
         Turma turma = diario.getTurmaAssociada();
 
@@ -97,6 +100,44 @@ public class FrequenciaService {
     public RegistroFrequencia registrarFalta(
             String codigoDiario, String matriculaProfessor, String matriculaAluno, LocalDate data) {
         return registrarFrequencia(codigoDiario, matriculaProfessor, matriculaAluno, data, false);
+    }
+
+    /** RN21/RN22: diário encerrado ou cancelado não aceita novos registros de frequência. */
+    private void exigirDiarioEditavel(Diario diario) {
+        if (diario.getSituacao() != SituacaoDiario.ATIVO) {
+            throw new IllegalStateException(
+                    "Diário " + diario.getCodigo() + " está fechado para edição de frequência.");
+        }
+    }
+
+    /** Datas distintas que representam as aulas já registradas no diário. */
+    public Set<LocalDate> listarDatasDeAula(String codigoDiario) {
+        return listarPorDiario(codigoDiario).stream()
+                .map(RegistroFrequencia::getData)
+                .collect(Collectors.toSet());
+    }
+
+    /**
+     * RF49: toda aula registrada deve possuir presença ou falta para cada aluno matriculado. Também
+     * exige pelo menos uma aula registrada.
+     */
+    public boolean frequenciaCompletaNoDiario(String codigoDiario) {
+        Diario diario = diarioService.buscarPorCodigo(codigoDiario);
+        if (diario == null || diario.getTurmaAssociada() == null) {
+            return false;
+        }
+        Set<LocalDate> datas = listarDatasDeAula(codigoDiario);
+        if (datas.isEmpty()) {
+            return false;
+        }
+        for (String matricula : diario.getTurmaAssociada().getAlunoMatriculados()) {
+            for (LocalDate data : datas) {
+                if (!jaRegistrado(codigoDiario, matricula, data)) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     private void exigirProfessorResponsavel(Diario diario, String matriculaProfessor) {

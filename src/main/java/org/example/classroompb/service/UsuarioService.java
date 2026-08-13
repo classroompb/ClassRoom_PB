@@ -101,6 +101,7 @@ public class UsuarioService {
                     7. Emitir relatorio da turma
                     8. Cadastrar avaliação no diário
                     9. Consultar meus diários
+                    10. Fechar diário
                     0. Sair
                     """;
             case COORDENADOR ->
