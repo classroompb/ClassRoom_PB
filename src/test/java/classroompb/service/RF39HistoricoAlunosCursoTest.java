@@ -295,20 +295,23 @@ class RF39HistoricoAlunosCursoTest {
     void deveMontarHistoricoDeCadaAlunoDoCurso() {
         usuarioService.cadastrar("ALUNO", "Aluno 1", "A001", "aluno1@example.com", "1234");
         usuarioService.cadastrar("ALUNO", "Aluno 2", "A002", "aluno2@example.com", "1234");
+
         usuarioService.vincularAlunoACurso("A001", "CC");
         usuarioService.vincularAlunoACurso("A002", "CC");
 
+        // Somente A001 será matriculado nesta turma.
         Turma turma = ofertarEMatricular("A001");
-        turmaService.solicitarMatricula(turma.getCodigo(), "A002");
         AvaliacaoDiario avaliacao1 = diarioComAvaliacao(turma);
 
         avaliacaoService.lancarNota(avaliacao1.getCodigo(), "P001", "A001", 8.0);
         avaliacaoService.registrarFrequencia(turma.getCodigo(), "A001", 90.0);
-        avaliacaoService.definirSituacaoFinal(turma.getCodigo(), "A001");
-        // Aluno 2 matriculado mas sem notas lançadas ainda
+
+        // O RF50 exige resultado definitivo de uma turma fechada.
+        avaliacaoService.fecharTurma(turma.getCodigo());
 
         List<org.example.classroompb.model.Aluno> alunosDoCurso =
                 usuarioService.listarAlunosPorCurso("CC");
+
         List<HistoricoAlunoCurso> historicos =
                 avaliacaoService.consultarHistoricoPorCurso(alunosDoCurso);
 
@@ -319,6 +322,7 @@ class RF39HistoricoAlunosCursoTest {
                         .filter(h -> h.matriculaAluno().equals("A001"))
                         .findFirst()
                         .orElseThrow();
+
         assertEquals("Aluno 1", historicoAluno1.nomeAluno());
         assertEquals(1, historicoAluno1.itens().size());
         assertEquals(SituacaoFinal.APROVADO, historicoAluno1.itens().get(0).situacao());
@@ -328,6 +332,7 @@ class RF39HistoricoAlunosCursoTest {
                         .filter(h -> h.matriculaAluno().equals("A002"))
                         .findFirst()
                         .orElseThrow();
+
         assertTrue(historicoAluno2.itens().isEmpty());
     }
 

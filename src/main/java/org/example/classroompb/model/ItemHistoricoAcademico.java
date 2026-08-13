@@ -1,23 +1,19 @@
 package org.example.classroompb.model;
 
-import java.util.List;
-
 /**
- * RF37 (task D1): Representa uma entrada do histórico acadêmico de um aluno — uma disciplina
- * cursada em um determinado período letivo, com as notas lançadas, a média (RF32), a frequência e a
- * situação final (RF33).
+ * RF37/RF50: representa o resultado final de uma turma no histórico acadêmico do aluno.
  *
- * <p>É a unidade usada para montar o histórico completo do aluno (RF37), agrupando as disciplinas
- * cursadas por período letivo.
+ * <p>O histórico mantém somente dados consolidados da turma encerrada: período, disciplina,
+ * identificação da turma, nota final, frequência final e situação. Notas por avaliação, aulas e
+ * registros individuais de frequência permanecem nas entidades e repositórios do diário.
  */
 public record ItemHistoricoAcademico(
         String periodoLetivo,
         String codigoDisciplina,
         String nomeDisciplina,
         String codigoTurma,
-        List<Double> notas,
-        double media,
-        double frequencia,
+        double notaFinal,
+        double frequenciaFinal,
         SituacaoFinal situacao) {
 
     @Override
@@ -27,12 +23,12 @@ public record ItemHistoricoAcademico(
                 + codigoDisciplina
                 + " - "
                 + nomeDisciplina
-                + " | notas="
-                + notas
-                + " | média="
-                + String.format("%.2f", media)
-                + " | frequência="
-                + String.format("%.1f", frequencia)
+                + " | turma="
+                + codigoTurma
+                + " | nota final="
+                + String.format("%.2f", notaFinal)
+                + " | frequência final="
+                + String.format("%.1f", frequenciaFinal)
                 + "%"
                 + " | situação="
                 + situacao;

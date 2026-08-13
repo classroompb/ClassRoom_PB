@@ -1593,10 +1593,7 @@ public class CLI {
         }
     }
 
-    /**
-     * RF37 - O aluno consulta seu histórico acadêmico: disciplinas cursadas, notas, média e
-     * situação, agrupadas por período letivo.
-     */
+    /** RF37/RF50 - O aluno consulta somente os resultados finais das turmas encerradas. */
     private void consultarHistoricoAcademico() {
         List<ItemHistoricoAcademico> historico =
                 avaliacaoService.consultarHistoricoAcademico(usuarioLogado.getMatricula());
@@ -1622,9 +1619,8 @@ public class CLI {
                             + " ("
                             + item.codigoTurma()
                             + ")");
-            System.out.println("      Notas: " + item.notas());
-            System.out.printf("      Média: %.2f%n", item.media());
-            System.out.printf("      Frequência: %.1f%%%n", item.frequencia());
+            System.out.printf("      Nota final: %.2f%n", item.notaFinal());
+            System.out.printf("      Frequência final: %.1f%%%n", item.frequenciaFinal());
             System.out.println("      Situação: " + item.situacao());
         }
     }
@@ -1693,9 +1689,8 @@ public class CLI {
                                 + " ("
                                 + item.codigoTurma()
                                 + ")");
-                System.out.println("         Notas: " + item.notas());
-                System.out.printf("         Média: %.2f%n", item.media());
-                System.out.printf("         Frequência: %.1f%%%n", item.frequencia());
+                System.out.printf("         Nota final: %.2f%n", item.notaFinal());
+                System.out.printf("         Frequência final: %.1f%%%n", item.frequenciaFinal());
                 System.out.println("         Situação: " + item.situacao());
             }
         }

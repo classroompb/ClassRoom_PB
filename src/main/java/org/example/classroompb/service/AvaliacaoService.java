@@ -426,16 +426,12 @@ public class AvaliacaoService {
     }
 
     /**
-     * RF37 - O aluno deve poder consultar seu histórico acadêmico: disciplinas cursadas, notas,
-     * média e situação, organizado por período letivo.
+     * RF37/RF50 - Consulta o histórico acadêmico consolidado do aluno.
      *
-     * <p>Monta o histórico a partir das avaliações do aluno (uma por turma em que ele foi
-     * matriculado e teve notas/frequência lançadas), usando o model de apoio {@link
-     * ItemHistoricoAcademico} (task D1). O resultado vem ordenado por período letivo e, dentro do
-     * mesmo período, pelo nome da disciplina — para facilitar a leitura.
-     *
-     * <p>Turmas em que o aluno está matriculado mas ainda não possuem avaliação lançada (nenhuma
-     * nota/frequência registrada) não entram no histórico, pois ainda não há o que reportar.
+     * <p>Somente turmas fechadas fazem parte do histórico. Cada item contém apenas o resultado
+     * final da turma: nota final, frequência final e situação. As notas de cada avaliação, as aulas
+     * e os registros individuais de frequência continuam armazenados no contexto do diário e não
+     * são expostos pelo histórico.
      */
     public List<ItemHistoricoAcademico> consultarHistoricoAcademico(String matriculaAluno) {
         if (matriculaAluno == null || matriculaAluno.isBlank()) {
@@ -454,22 +450,17 @@ public class AvaliacaoService {
 
     private ItemHistoricoAcademico montarItemHistorico(Avaliacao avaliacao) {
         Turma turma = turmaService.buscarPorCodigo(avaliacao.getCodigoTurma());
-        if (turma == null) {
-            // Turma pode ter sido removida; não há como reportar disciplina/período. (RN de
-            // consistência — não deve ocorrer em operação normal.)
+        if (turma == null || !turma.isFechada() || !avaliacao.isFechada()) {
             return null;
         }
-
-        double frequencia = frequenciaVigente(avaliacao);
 
         return new ItemHistoricoAcademico(
                 turma.getPeriodoLetivo().getIdentificador(),
                 turma.getDisciplina().getCodigo(),
                 turma.getDisciplina().getNome(),
                 turma.getCodigo(),
-                avaliacao.getNotas(),
                 calcularMediaPonderada(avaliacao),
-                frequencia,
+                avaliacao.getFrequencia(),
                 avaliacao.getSituacao());
     }
 

@@ -33,12 +33,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * RF37 — o aluno deve poder consultar seu histórico acadêmico: disciplinas cursadas, notas, média e
- * situação por período. Depende do model {@code ItemHistoricoAcademico} (task D1).
- *
- * <p>RF48: as notas usadas aqui são lançadas por avaliação do diário (peso 1.0, nota máxima 10.0
- * neste teste), então a média ponderada resultante coincide com a média aritmética simples usada
- * antes da migração.
+ * RF37/RF50 — o histórico acadêmico apresenta somente o resultado final de turmas encerradas.
+ * Detalhes de avaliações, aulas e lançamentos de frequência permanecem no diário.
  */
 class RF37HistoricoAcademicoTest {
 
@@ -211,12 +207,12 @@ class RF37HistoricoAcademicoTest {
     }
 
     @Test
-    void deveListarDisciplinaCursadaComNotasMediaESituacao() {
+    void deveListarSomenteResultadoFinalDaTurmaEncerrada() {
         Turma turma = ofertarEMatricular("CC101", "2025.2", "08:00-10:00");
         avaliacaoService.lancarNota(novaAvaliacao(turma).getCodigo(), "P001", "A001", 8.0);
         avaliacaoService.lancarNota(novaAvaliacao(turma).getCodigo(), "P001", "A001", 6.0);
         avaliacaoService.registrarFrequencia(turma.getCodigo(), "A001", 90.0);
-        avaliacaoService.definirSituacaoFinal(turma.getCodigo(), "A001");
+        avaliacaoService.fecharTurma(turma.getCodigo());
 
         List<ItemHistoricoAcademico> historico =
                 avaliacaoService.consultarHistoricoAcademico("A001");
@@ -225,9 +221,8 @@ class RF37HistoricoAcademicoTest {
         ItemHistoricoAcademico item = historico.get(0);
         assertEquals("2025.2", item.periodoLetivo());
         assertEquals("CC101", item.codigoDisciplina());
-        assertEquals(List.of(8.0, 6.0), item.notas());
-        assertEquals(7.0, item.media(), 0.0001);
-        assertEquals(90.0, item.frequencia(), 0.0001);
+        assertEquals(7.0, item.notaFinal(), 0.0001);
+        assertEquals(90.0, item.frequenciaFinal(), 0.0001);
         assertEquals(SituacaoFinal.APROVADO, item.situacao());
     }
 
@@ -236,12 +231,12 @@ class RF37HistoricoAcademicoTest {
         Turma turmaAntiga = ofertarEMatricular("CC101", "2025.2", "08:00-10:00");
         avaliacaoService.lancarNota(novaAvaliacao(turmaAntiga).getCodigo(), "P001", "A001", 9.0);
         avaliacaoService.registrarFrequencia(turmaAntiga.getCodigo(), "A001", 95.0);
-        avaliacaoService.definirSituacaoFinal(turmaAntiga.getCodigo(), "A001");
+        avaliacaoService.fecharTurma(turmaAntiga.getCodigo());
 
         Turma turmaAtual = ofertarEMatricular("CC102", "2026.1", "10:00-12:00");
         avaliacaoService.lancarNota(novaAvaliacao(turmaAtual).getCodigo(), "P001", "A001", 3.0);
         avaliacaoService.registrarFrequencia(turmaAtual.getCodigo(), "A001", 80.0);
-        avaliacaoService.definirSituacaoFinal(turmaAtual.getCodigo(), "A001");
+        avaliacaoService.fecharTurma(turmaAtual.getCodigo());
 
         List<ItemHistoricoAcademico> historico =
                 avaliacaoService.consultarHistoricoAcademico("A001");
@@ -259,12 +254,29 @@ class RF37HistoricoAcademicoTest {
         Turma turma = ofertarEMatricular("CC101", "2025.2", "08:00-10:00");
         turmaService.solicitarMatricula(turma.getCodigo(), "A002");
 
-        avaliacaoService.lancarNota(novaAvaliacao(turma).getCodigo(), "P001", "A002", 10.0);
+        AvaliacaoDiario avaliacao = novaAvaliacao(turma);
+        avaliacaoService.lancarNota(avaliacao.getCodigo(), "P001", "A001", 8.0);
+        avaliacaoService.lancarNota(avaliacao.getCodigo(), "P001", "A002", 10.0);
+        avaliacaoService.registrarFrequencia(turma.getCodigo(), "A001", 90.0);
         avaliacaoService.registrarFrequencia(turma.getCodigo(), "A002", 100.0);
-        avaliacaoService.definirSituacaoFinal(turma.getCodigo(), "A002");
+        avaliacaoService.fecharTurma(turma.getCodigo());
+
+        assertEquals(1, avaliacaoService.consultarHistoricoAcademico("A001").size());
+        assertEquals(1, avaliacaoService.consultarHistoricoAcademico("A002").size());
+        assertEquals(
+                10.0,
+                avaliacaoService.consultarHistoricoAcademico("A002").get(0).notaFinal(),
+                0.0001);
+    }
+
+    @Test
+    void naoDeveIncluirTurmaAindaEmAndamentoNoHistorico() {
+        Turma turma = ofertarEMatricular("CC101", "2025.2", "08:00-10:00");
+        avaliacaoService.lancarNota(novaAvaliacao(turma).getCodigo(), "P001", "A001", 8.0);
+        avaliacaoService.registrarFrequencia(turma.getCodigo(), "A001", 90.0);
+        avaliacaoService.definirSituacaoFinal(turma.getCodigo(), "A001");
 
         assertTrue(avaliacaoService.consultarHistoricoAcademico("A001").isEmpty());
-        assertEquals(1, avaliacaoService.consultarHistoricoAcademico("A002").size());
     }
 
     @Test
