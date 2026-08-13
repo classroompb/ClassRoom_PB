@@ -7,6 +7,7 @@ import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import org.example.classroompb.exception.AcessoNegadoException;
 import org.example.classroompb.exception.ChoqueDeHorarioException;
 import org.example.classroompb.model.Diario;
 import org.example.classroompb.model.Professor;
@@ -227,6 +228,37 @@ public class DiarioService {
                                                 .getMatricula()
                                                 .equalsIgnoreCase(matriculaProfessor))
                 .collect(Collectors.toList());
+    }
+
+    /** RF51: coordenador consulta todos os diários pertencentes a uma turma. */
+    public List<Diario> consultarDiariosDaTurma(Usuario usuarioLogado, String codigoTurma) {
+        exigirPerfil(usuarioLogado, org.example.classroompb.model.TipoUsuario.COORDENADOR);
+        if (turmaService.buscarPorCodigo(codigoTurma) == null) {
+            throw new IllegalArgumentException("Turma não encontrada: " + codigoTurma);
+        }
+        return listarDiariosPorTurma(codigoTurma);
+    }
+
+    /** RF51: professor visualiza exclusivamente os diários sob sua responsabilidade. */
+    public List<Diario> consultarDiariosDoProfessor(Usuario usuarioLogado) {
+        exigirPerfil(usuarioLogado, org.example.classroompb.model.TipoUsuario.PROFESSOR);
+        return listarDiariosPorProfessor(usuarioLogado.getMatricula());
+    }
+
+    /** RF51: aluno visualiza os diários das turmas em que está matriculado. */
+    public List<Diario> consultarDiariosDoAluno(Usuario usuarioLogado) {
+        exigirPerfil(usuarioLogado, org.example.classroompb.model.TipoUsuario.ALUNO);
+        return diarios.stream()
+                .filter(d -> d.getTurmaAssociada() != null)
+                .filter(d -> d.getTurmaAssociada().alunoJaMatriculado(usuarioLogado.getMatricula()))
+                .collect(Collectors.toList());
+    }
+
+    private void exigirPerfil(
+            Usuario usuarioLogado, org.example.classroompb.model.TipoUsuario perfilEsperado) {
+        if (usuarioLogado == null || usuarioLogado.getTipo() != perfilEsperado) {
+            throw new AcessoNegadoException("Usuário sem permissão para realizar esta consulta.");
+        }
     }
 
     public Diario buscarPorCodigo(String codigo) {

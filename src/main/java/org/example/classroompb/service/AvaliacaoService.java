@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.example.classroompb.dto.ConsultaDiarioAlunoDTO;
 import org.example.classroompb.dto.NotaAvaliacaoDTO;
 import org.example.classroompb.dto.ReprovacaoDisciplinaDTO;
 import org.example.classroompb.exception.AcessoNegadoException;
@@ -185,6 +186,51 @@ public class AvaliacaoService {
             resultado.addAll(listarNotasDoAlunoNoDiario(diario.getCodigo(), matriculaAluno));
         }
         return resultado;
+    }
+
+    /**
+     * RF51: consulta acadêmica detalhada do aluno por diário. O aluno só recebe diários das turmas
+     * em que está matriculado. A frequência é calculada exclusivamente a partir dos registros
+     * daquele diário; quando ainda não há chamada, o valor é nulo. A média parcial considera
+     * somente as avaliações do diário que já possuem nota lançada.
+     */
+    public List<ConsultaDiarioAlunoDTO> consultarDetalhesDosDiariosDoAluno(Usuario usuarioLogado) {
+        if (usuarioLogado == null || usuarioLogado.getTipo() != TipoUsuario.ALUNO) {
+            throw new AcessoNegadoException(
+                    "Apenas o aluno pode consultar seus detalhes acadêmicos por diário.");
+        }
+
+        List<ConsultaDiarioAlunoDTO> resultado = new ArrayList<>();
+        for (Diario diario : diarioService.consultarDiariosDoAluno(usuarioLogado)) {
+            String matriculaAluno = usuarioLogado.getMatricula();
+            List<NotaAvaliacaoDTO> notas =
+                    listarNotasDoAlunoNoDiario(diario.getCodigo(), matriculaAluno);
+            Double frequencia = null;
+            if (frequenciaService != null
+                    && frequenciaService.temRegistros(diario.getCodigo(), matriculaAluno)) {
+                frequencia =
+                        frequenciaService.calcularPercentualFrequencia(
+                                diario.getCodigo(), matriculaAluno);
+            }
+            resultado.add(
+                    new ConsultaDiarioAlunoDTO(
+                            diario, frequencia, notas, calcularMediaParcialDoDiario(notas)));
+        }
+        return resultado;
+    }
+
+    private double calcularMediaParcialDoDiario(List<NotaAvaliacaoDTO> notas) {
+        double somaPonderada = 0.0;
+        double somaPesos = 0.0;
+        for (NotaAvaliacaoDTO item : notas) {
+            if (!item.lancada() || item.notaMaxima() <= 0) {
+                continue;
+            }
+            double notaNormalizada = (item.nota() / item.notaMaxima()) * ESCALA_MEDIA;
+            somaPonderada += notaNormalizada * item.peso();
+            somaPesos += item.peso();
+        }
+        return somaPesos == 0.0 ? 0.0 : somaPonderada / somaPesos;
     }
 
     private Map<String, Double> notasLancadasDoAluno(String codigoTurma, String matriculaAluno) {

@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Scanner;
 import java.util.function.Predicate;
 import org.example.classroompb.dto.AlunoMatriculadoDTO;
+import org.example.classroompb.dto.ConsultaDiarioAlunoDTO;
 import org.example.classroompb.dto.NotaAvaliacaoDTO;
 import org.example.classroompb.dto.OcupacaoVagasDTO;
 import org.example.classroompb.dto.RelatorioUsuariosDTO;
@@ -475,6 +476,24 @@ public class CLI {
         // RF47 - Professor cadastra uma avaliação (prova/trabalho) dentro de um diário
         if (usuarioLogado.getTipo() == TipoUsuario.PROFESSOR && opcao.equals("8")) {
             cadastrarAvaliacaoDiario();
+            return;
+        }
+
+        // RF51 - Professor visualiza somente os diários sob sua responsabilidade
+        if (usuarioLogado.getTipo() == TipoUsuario.PROFESSOR && opcao.equals("9")) {
+            consultarDiariosDoProfessor();
+            return;
+        }
+
+        // RF51 - Coordenador consulta todos os diários pertencentes a uma turma
+        if (usuarioLogado.getTipo() == TipoUsuario.COORDENADOR && opcao.equals("16")) {
+            consultarDiariosDaTurma();
+            return;
+        }
+
+        // RF51 - Aluno consulta seus diários, frequência, notas e média parcial
+        if (usuarioLogado.getTipo() == TipoUsuario.ALUNO && opcao.equals("4")) {
+            consultarDiariosDoAluno();
             return;
         }
 
@@ -1590,6 +1609,102 @@ public class CLI {
             } catch (IllegalArgumentException | IllegalStateException e) {
                 System.out.println("   Erro: " + e.getMessage());
             }
+        }
+    }
+
+    /** RF51 - Coordenador consulta todos os diários de uma turma. */
+    private void consultarDiariosDaTurma() {
+        System.out.print("Código da turma: ");
+        String codigoTurma = scanner.nextLine().trim();
+        try {
+            List<Diario> diarios =
+                    diarioService.consultarDiariosDaTurma(usuarioLogado, codigoTurma);
+            exibirDiarios(diarios, "Diários da turma " + codigoTurma);
+        } catch (AcessoNegadoException | IllegalArgumentException e) {
+            System.out.println("Erro: " + e.getMessage());
+        }
+    }
+
+    /** RF51 - Professor visualiza exclusivamente os diários sob sua responsabilidade. */
+    private void consultarDiariosDoProfessor() {
+        try {
+            List<Diario> diarios = diarioService.consultarDiariosDoProfessor(usuarioLogado);
+            exibirDiarios(diarios, "Meus diários");
+        } catch (AcessoNegadoException e) {
+            System.out.println("Erro: " + e.getMessage());
+        }
+    }
+
+    /** RF51 - Aluno consulta seus diários e os detalhes acadêmicos armazenados em cada diário. */
+    private void consultarDiariosDoAluno() {
+        try {
+            List<ConsultaDiarioAlunoDTO> consultas =
+                    avaliacaoService.consultarDetalhesDosDiariosDoAluno(usuarioLogado);
+            if (consultas.isEmpty()) {
+                System.out.println("Você não possui diários vinculados às suas matrículas.");
+                return;
+            }
+
+            System.out.println("\n=== MEUS DIÁRIOS ===");
+            for (ConsultaDiarioAlunoDTO consulta : consultas) {
+                Diario diario = consulta.diario();
+                System.out.println("\n[" + diario.getCodigo() + "] " + diario.getDescricao());
+                System.out.println("   Turma: " + diario.getCodigoTurma());
+                System.out.println("   Professor: " + diario.getProfessorResponsavel().getNome());
+                System.out.println(
+                        "   Horário: " + diario.getHorario() + " | Sala: " + diario.getSala());
+                if (consulta.possuiFrequenciaRegistrada()) {
+                    System.out.printf("   Frequência: %.1f%%%n", consulta.frequenciaPercentual());
+                } else {
+                    System.out.println("   Frequência: sem registros");
+                }
+                System.out.println("   Avaliações:");
+                if (consulta.notasAvaliacoes().isEmpty()) {
+                    System.out.println("      Nenhuma avaliação cadastrada.");
+                } else {
+                    for (NotaAvaliacaoDTO nota : consulta.notasAvaliacoes()) {
+                        System.out.println(
+                                "      "
+                                        + nota.descricaoAvaliacao()
+                                        + " (etapa "
+                                        + nota.etapa()
+                                        + ", peso "
+                                        + nota.peso()
+                                        + "): "
+                                        + (nota.lancada()
+                                                ? nota.nota() + "/" + nota.notaMaxima()
+                                                : "nota não lançada"));
+                    }
+                }
+                System.out.printf("   Média parcial: %.2f%n", consulta.mediaParcial());
+            }
+        } catch (AcessoNegadoException e) {
+            System.out.println("Erro: " + e.getMessage());
+        }
+    }
+
+    private void exibirDiarios(List<Diario> diarios, String titulo) {
+        System.out.println("\n=== " + titulo.toUpperCase() + " ===");
+        if (diarios.isEmpty()) {
+            System.out.println("Nenhum diário encontrado.");
+            return;
+        }
+        for (Diario diario : diarios) {
+            System.out.println(
+                    "["
+                            + diario.getCodigo()
+                            + "] "
+                            + diario.getDescricao()
+                            + " | turma "
+                            + diario.getCodigoTurma()
+                            + " | professor "
+                            + diario.getProfessorResponsavel().getNome()
+                            + " | "
+                            + diario.getHorario()
+                            + " | sala "
+                            + diario.getSala()
+                            + " | "
+                            + diario.getSituacao());
         }
     }
 

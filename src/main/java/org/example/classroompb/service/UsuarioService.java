@@ -100,6 +100,7 @@ public class UsuarioService {
                     6. Fechar notas de uma turma
                     7. Emitir relatorio da turma
                     8. Cadastrar avaliação no diário
+                    9. Consultar meus diários
                     0. Sair
                     """;
             case COORDENADOR ->
@@ -120,6 +121,7 @@ public class UsuarioService {
                     13. Relatório de ocupação de vagas
                     14. Relatório de reprovação por disciplina
                     15. Cadastrar Diário
+                    16. Consultar diários de uma turma
                     0. Sair
                     """;
             case ADMINISTRADOR ->
